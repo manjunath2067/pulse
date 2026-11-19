@@ -1,0 +1,11 @@
+{
+  "name": "pulse-tools",
+  "private": true,
+  "description": "Dev/test tooling for the static in-browser site (the site itself needs no build).",
+  "scripts": {
+    "sync": "sh scripts/sync-site.sh",
+    "test:browser": "node scripts/node-smoke.js",
+    "test:render": "node scripts/render-smoke.js"
+  },
+  "devDependencies": { "@zip.js/zip.js": "^2.7.0", "chart.js": "^4.4.0", "jsdom": "*", "pyodide": "0.26.4" }
+}

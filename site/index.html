@@ -1,0 +1,12 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pulse: your Fitbit Air report</title><meta name="robots" content="noindex"><link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📈</text></svg>">
+<link rel="stylesheet" href="styles.css"></head><body>
+<div class="top"><h1>Pulse</h1><span class="priv">Runs entirely in your browser. Your zip is never uploaded or stored.</span></div>
+<div id="drop"><p><b>Drop your Google Takeout zip here</b> or <label class="b">choose file<input id="f" type="file" accept=".zip,application/zip" hidden></label></p>
+<p>Takeout → select <b>Google Health</b> (Fitbit) → export as .zip. A 250 MB zip takes about a minute.</p></div>
+<div id="prog"><div class="spin"></div><b id="msg">Starting…</b><span id="sub" class="priv"></span></div>
+<div id="err"></div>
+<div id="bar" class="bar sticky" style="display:none"><button id="dl">Download report (HTML)</button><button id="pr" class="alt">Print / save as PDF</button><button id="js" class="alt">Download data (JSON)</button><button id="again" class="alt">Analyze another zip</button></div>
+<div id="out"></div>
+<script src="vendor/chart.umd.min.js"></script><script src="report.js"></script><script src="app.js"></script>
+</body></html>

@@ -1,0 +1,16 @@
+services:
+  db:
+    image: postgres:16
+    environment: {POSTGRES_USER: pulse, POSTGRES_PASSWORD: pulse, POSTGRES_DB: pulse}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["5432:5432"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U pulse"], interval: 5s, retries: 10}
+  api:
+    build: ./apps/api
+    env_file: .env
+    environment:
+      PULSE_DB_URL: postgresql://pulse:pulse@db:5432/pulse
+    depends_on: {db: {condition: service_healthy}}
+    ports: ["8000:8000"]
+volumes:
+  pgdata:
