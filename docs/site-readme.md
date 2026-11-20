@@ -23,7 +23,7 @@ Buttons: download the report as a standalone HTML file, print/save as PDF, downl
 - Needs internet on first load (Pyodide comes from cdn.jsdelivr.net, pinned to v0.26.4).
 
 ## Develop
-    npm install && npm run sync                      # refresh site/py and site/vendor from apps/api
+    npm install && npm run sync                      # refresh py/ and vendor/ from apps/api
     PYODIDE_DIR=/path/to/pyodide ZIP=takeout.zip npm run test:browser    # full engine run in Node
     npm run test:render                                                  # renders /tmp/browser-report.json in jsdom
 (`PYODIDE_DIR` = the `pyodide/` folder from https://github.com/pyodide/pyodide/releases/tag/0.26.4 full tarball.)

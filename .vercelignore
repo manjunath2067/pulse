@@ -1,5 +1,4 @@
-# Deploy only the static site. The Python server code (apps/, docs/, scripts/) is not deployed,
-# and Vercel must not detect it as a FastAPI app.
+# The repo root IS the static site. Everything else stays out of the deploy.
 apps
 docs
 scripts
@@ -10,6 +9,6 @@ node_modules
 .env
 .env.*
 docker-compose.yml
-README.md
 package.json
 package-lock.json
+README.md

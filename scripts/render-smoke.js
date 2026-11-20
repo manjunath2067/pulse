@@ -5,7 +5,7 @@ const dom = new JSDOM('<body><div id="out"></div></body>', { runScripts: 'outsid
 const w = dom.window; let charts = 0;
 w.Chart = function (el, cfg) { if (!el) throw new Error('canvas missing'); charts++; this.destroy = () => {}; };
 w.Chart.defaults = { color: '', borderColor: '' };
-w.eval(fs.readFileSync(__dirname + '/../site/report.js', 'utf8'));
+w.eval(fs.readFileSync(__dirname + '/../report.js', 'utf8'));
 w.renderReport(data, w.document.getElementById('out'));
 const t = w.document.body.textContent;
 for (const s of ['avg sleep', 'What stands out', 'VO2 max check', 'Correlations', 'Runs', 'Data notes', 'Later bedtime']) if (!t.includes(s)) throw new Error('missing: ' + s);
