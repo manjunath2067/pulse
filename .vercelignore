@@ -1,0 +1,15 @@
+# Deploy only the static site. The Python server code (apps/, docs/, scripts/) is not deployed,
+# and Vercel must not detect it as a FastAPI app.
+apps
+docs
+scripts
+.github
+node_modules
+*.zip
+*.db
+.env
+.env.*
+docker-compose.yml
+README.md
+package.json
+package-lock.json
