@@ -117,8 +117,12 @@ context only. The dashboard's "How your scores work" panel shows today's
 actual inputs per term. Rings are labelled Strain · Today, Recovery · Today,
 Sleep · Last night.
 
+- **Effective sleep** = min(8, sleepLastNightH + min(napHoursToday, 3) × 0.5).
+  Main night and naps are separate Google Health sleep sessions and can end
+  the same date; both are kept (daily `sleepHours` = main night,
+  `napHours`/`totalSleepHours` alongside). A nap counts at half value.
 - **Recovery today %** = clamp(65
-  + clamp((sleepLastNightH − 7.2) × 14, −25, +18)
+  + clamp((effectiveSleepH − 7.2) × 14, −25, +18)
   + clamp((hrvLatest / hrvBaseline28 − 1) × 60, −12, +12)
   + clamp((rhrBaseline28 − rhrLatest) × 2, −12, +8)
   − 10 if acute:chronic training-load ratio > 1.4
@@ -128,8 +132,9 @@ Sleep · Last night.
   stepPoints = min(stepsToday / 12000, 1) × 30,
   zonePoints = min(zoneMinutesToday / 60, 1) × 15.
   Typical-day context (chronic minutes/day, stepsAvg7) is shown alongside.
-- **Sleep last night %** = clamp(sleepLastNightH / 8 × 100
-  − stdev(last 7 nights) × 4, 0, 100). Consistency is a small factor only.
+- **Sleep %** = clamp(effectiveSleepH / 8 × 100
+  − stdev(last 7 main nights) × 4, 0, 100). Consistency is a small factor only.
+  The Sleep card shows last night, nap today and total (night + nap).
 
 These are transparent estimates, not Bevel's proprietary algorithms and not
 medical advice. Bevel's numbers will differ because its models, baselines and

@@ -77,7 +77,7 @@ const SYSTEM_PROMPT =
   '(2) 90 km of running per calendar month — monthlyRunKm vs monthlyRunGoalKm (90), with monthlyRunRemainingKm, kmPerWeekNeeded, daysLeftInMonth, monthlyRunProjectedKm and prevMonthRunKm for context; ' +
   '(3) reach 80 kg. In summary/actions, cite monthly running progress vs 90 km and the 5K/10K milestone times (format seconds as m:ss or h:mm:ss) when present. ' +
   'Never advise unsafe catch-up mileage: if recovery is low or acute:chronic load is high, prioritise recovery over hitting 90 km. ' +
-  'recovery/strain/sleepScore are TODAY scores (strain = today workout+steps+zones, sleep = last night, recovery = last night + latest HRV/RHR vs 28-day baselines); stepsToday/loadMinutesToday/loadMinutesYesterday/restingHrLatest/hrvLatest are today/latest values, *Avg7 fields are context only. Lead with today. ' +
+  'recovery/strain/sleepScore are TODAY scores (strain = today workout+steps+zones, sleep = last night + half of today nap (napHoursToday/totalSleepHoursToday given), recovery = effective sleep + latest HRV/RHR vs 28-day baselines); stepsToday/loadMinutesToday/loadMinutesYesterday/restingHrLatest/hrvLatest are today/latest values, *Avg7 fields are context only. Lead with today. ' +
   'Use ONLY the aggregate metrics given. No medical diagnosis; if something looks concerning, suggest seeing a clinician. ' +
   'Reply with ONLY valid JSON: {"headline":"<=6 words","summary":"2 sentences max, cite the numbers","actions":["3 short specific actions for today/this week"],"watchout":"one short caution or empty string"}';
 

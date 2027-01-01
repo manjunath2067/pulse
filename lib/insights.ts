@@ -2,6 +2,7 @@ export type Aggregates = {
   date?: string;
   recovery?: number; strain?: number; sleepScore?: number;
   sleepHoursAvg7?: number; sleepHoursLast?: number;
+  napHoursToday?: number; totalSleepHoursToday?: number;
   restingHrAvg7?: number; restingHrBaseline?: number;
   hrvAvg7?: number; hrvBaseline?: number; spo2Avg7?: number;
   stepsAvg7?: number; stepsPrev7?: number;
@@ -38,6 +39,7 @@ export function cleanAggregates(input: unknown): Aggregates {
     date: typeof o.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? o.date : undefined,
     recovery: num('recovery', 0), strain: num('strain', 0), sleepScore: num('sleepScore', 0),
     sleepHoursAvg7: num('sleepHoursAvg7'), sleepHoursLast: num('sleepHoursLast'),
+    napHoursToday: num('napHoursToday'), totalSleepHoursToday: num('totalSleepHoursToday'),
     restingHrAvg7: num('restingHrAvg7', 0), restingHrBaseline: num('restingHrBaseline', 0),
     hrvAvg7: num('hrvAvg7', 0), hrvBaseline: num('hrvBaseline', 0), spo2Avg7: num('spo2Avg7'),
     stepsAvg7: num('stepsAvg7', 0), stepsPrev7: num('stepsPrev7', 0),
@@ -91,6 +93,7 @@ export function ruleInsight(a: Aggregates): Insight {
   if (a.strain !== undefined) bits.push(`Strain today ${a.strain}%`);
   if (a.sleepScore !== undefined) bits.push(`Sleep last night ${a.sleepScore}%`);
   if (a.sleepHoursLast !== undefined) bits.push(`slept ${a.sleepHoursLast} h last night`);
+  if (a.napHoursToday) bits.push(`nap ${a.napHoursToday} h today, ${a.totalSleepHoursToday ?? '—'} h total sleep`);
   if (a.restingHrLatest !== undefined) bits.push(`resting HR ${a.restingHrLatest} bpm`);
   if (a.hrvLatest !== undefined) bits.push(`HRV ${a.hrvLatest} ms`);
   if (a.loadMinutes7 !== undefined) bits.push(`${a.loadMinutes7} training min this week`);

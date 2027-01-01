@@ -5,10 +5,12 @@ import type { AppleData } from '@/lib/appleHealth';
 import { dedupeWorkouts, type Workout } from '@/lib/workouts';
 import { bestMilestones, formatRaceTime, formatPaceSec } from '@/lib/milestones';
 import { mergeDaily, lastCalendarDays, stepsAudit } from '@/lib/dailyMerge';
+import { dedupeSleepSessions, summarizeSleep, effectiveSleepHours } from '@/lib/sleep';
 
 type Day = { date: string; steps?: number; distanceKm?: number; calories?: number; totalCalories?: number; floors?: number;
   restingHr?: number; hrv?: number; nonRemHr?: number; spo2?: number; spo2Low?: number; weightKg?: number; bodyFatPct?: number;
-  sleepHours?: number; hrAvg?: number; hrMin?: number; hrMax?: number; activeMinutes?: number; zoneMinutes?: number;
+  sleepHours?: number; napHours?: number; totalSleepHours?: number; sleepSessions?: number;
+  hrAvg?: number; hrMin?: number; hrMax?: number; activeMinutes?: number; zoneMinutes?: number;
   zoneFatBurn?: number; zoneCardio?: number; zonePeak?: number; foodKcal?: number; proteinG?: number; carbsG?: number;
   fatG?: number; fiberG?: number; sugarG?: number; waterMl?: number; elevationGainM?: number; sedentaryMinutes?: number;
   respiratoryRate?: number; skinTempC?: number; skinTempBaselineC?: number; vo2Max?: number; bloodGlucose?: number;
@@ -289,10 +291,11 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
       ...(apple?.workouts || []).map(w => ({ ...w, source: 'apple-health' } as Workout)),
       ...(data?.workouts || []).map(w => ({ ...w, source: 'google-health' } as Workout)),
     ]);
-    const sMap = new Map<string, SleepRec>();
-    (apple?.sleep || []).forEach(x => sMap.set(x.date, x as SleepRec));
-    (data?.sleep || []).forEach(x => sMap.set(x.date, { ...(sMap.get(x.date) || {}), ...x }));
-    const sleep = [...sMap.values()].sort((a, b) => a.date.localeCompare(b.date));
+    // Sleep sessions are individual points: main night + afternoon nap can
+    // end the same date. Keep every session (old code collapsed by date,
+    // hiding the nap); Apple per-day aggregates only fill dates Google
+    // has no session for, since they already include naps. lib/sleep.ts.
+    const sleep = dedupeSleepSessions(data?.sleep || [], apple?.sleep || []) as SleepRec[];
     return { daily, workouts, sleep, heightCm: data?.heightCm || apple?.heightCm };
   }, [data, apple]);
   const daily = merged.daily;
@@ -310,7 +313,15 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
     const base = lastCalendarDays(daily, istToday0, 28);
     const audit28 = stepsAudit(base);
     const sleep = avg(last7.map(d => d.sleepHours));
-    const sleepLast = [...daily].reverse().find(d => d.sleepHours)?.sleepHours;
+    // Main night + naps are separate sessions (lib/sleep.ts): sleepLast is
+    // the latest main night; today's nap(s) add on top for total/effective.
+    const sleepSummary = summarizeSleep(merged.sleep, istToday0);
+    const sleepLast = sleepSummary.mainLastHours
+      ?? [...daily].reverse().find(d => d.sleepHours)?.sleepHours;
+    const napHoursToday = sleepSummary.napHoursToday;
+    const totalSleepToday = sleepSummary.totalSleepHoursToday
+      ?? (sleepLast !== undefined ? sleepLast + napHoursToday : undefined);
+    const sleepEffective = effectiveSleepHours(sleepLast, napHoursToday);
     const rhr = avg(last7.map(d => d.restingHr)), rhrBase = avg(base.map(d => d.restingHr));
     const hrv = avg(last7.map(d => d.hrv)), hrvBase = avg(base.map(d => d.hrv));
     const workouts = merged.workouts;
@@ -329,12 +340,13 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
     const loadToday = loadOn(istToday0), loadYesterday = loadOn(yesterdayStr);
     const steps = avg(last7.map(d => d.steps));
     // Recovery (today) = 65 base
-    //   + last-night sleep term: clamp((sleepLast - 7.2h) * 14, -25, +18)
+    //   + sleep term: clamp((effectiveSleepH - 7.2h) * 14, -25, +18), where
+    //     effective = last night + half of today's nap, capped at 8 h.
     //   + latest HRV vs 28-day baseline: clamp((hrvLatest/hrvBase - 1) * 60, -12, +12)
     //   + latest resting HR vs baseline: clamp((rhrBase - rhrLatest) * 2, -12, +8)
     //   - 10 if acute:chronic load ratio > 1.4; -5 if yesterday's workout >= 90 min.
     //   Clamped 5..99.
-    const sleepTerm = sleepLast ? Math.max(-25, Math.min(18, (sleepLast - 7.2) * 14)) : 0;
+    const sleepTerm = sleepEffective ? Math.max(-25, Math.min(18, (sleepEffective - 7.2) * 14)) : 0;
     const hrvTerm = hrvLatest && hrvBase ? Math.max(-12, Math.min(12, (hrvLatest / hrvBase - 1) * 60)) : 0;
     const rhrTerm = rhrLatest && rhrBase ? Math.max(-12, Math.min(8, (rhrBase - rhrLatest) * 2)) : 0;
     const loadPenalty = (ratio && ratio > 1.4 ? -10 : 0) + (loadYesterday >= 90 ? -5 : 0);
@@ -349,11 +361,12 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
     const strainLoad = strainWorkout + strainZone;
     const strainMove = strainSteps;
     const strain = clamp(strainWorkout + strainSteps + strainZone);
-    // Sleep (last night) = sleepLast/8h*100 - small consistency penalty
-    //   (stdev of last 7 nights * 4). Clamped 0..100.
+    // Sleep = effective sleep/8h*100 - small consistency penalty
+    //   (stdev of last 7 main nights * 4). Effective = last night + half
+    //   of today's nap minutes, capped at 8 h (transparent nap credit).
     const sleepVals = last7.map(d => d.sleepHours).filter((x): x is number => !!x);
     const sd = sleepVals.length > 1 && sleep ? Math.sqrt(avg(sleepVals.map(v => (v - sleep) ** 2)) || 0) : 0;
-    const sleepScore = sleepLast ? clamp(sleepLast / 8 * 100 - sd * 4) : 0;
+    const sleepScore = sleepEffective ? clamp(sleepEffective / 8 * 100 - sd * 4) : 0;
     const longest = Math.max(0, ...workouts.map(w => w.distanceKm || 0));
     const weight = [...daily].reverse().find(d => d.weightKg)?.weightKg;
     const runs = workouts.filter(w => /run/i.test(w.type) && w.distanceKm);
@@ -381,7 +394,12 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
     const kmPerWeekNeeded = monthlyRemainingKm / daysLeftInMonth * 7;
     const bestPaceRun = runs.filter(w => (w.distanceKm || 0) >= 4).sort((a, b) => (a.paceMinPerKm || 99) - (b.paceMinPerKm || 99))[0];
     return {
-      sleep, sleepLast, rhr, rhrBase, hrv, hrvBase, spo2: avg(last7.map(d => d.spo2)),
+      sleep, sleepLast, napHoursToday, totalSleepToday, sleepEffective,
+      totalSleep24h: sleepSummary.totalSleepHours24h,
+      sleepSessions: sleepSummary.sessions, sleepNaps: sleepSummary.naps,
+      latestSleepEnd: sleepSummary.latestEnd, mainSleep: sleepSummary.mainLast,
+      napsToday: sleepSummary.napsToday,
+      rhr, rhrBase, hrv, hrvBase, spo2: avg(last7.map(d => d.spo2)),
       steps, stepsPrev: avg(prev7.map(d => d.steps)), load7, load28, ratio,
       recovery, strain, sleepScore, longest, longestRun, longestRunWorkout, best5k, best10k, weight,
       monthlyRunning, thisMonthKm: thisMonth.km, runsThisMonth: thisMonth.runs,
@@ -399,11 +417,12 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
   }, [merged, daily]);
 
   const has = daily.length > 0;
-  const lastSleep = merged.sleep[merged.sleep.length - 1];
+  const lastSleep = stats.mainSleep || merged.sleep[merged.sleep.length - 1];
   const latestWorkout = merged.workouts[merged.workouts.length - 1];
   const aggregates = useMemo(() => has ? {
     date: last?.date, recovery: stats.recovery, strain: stats.strain, sleepScore: stats.sleepScore,
     sleepHoursAvg7: stats.sleep, sleepHoursLast: stats.sleepLast,
+    napHoursToday: stats.napHoursToday, totalSleepHoursToday: stats.totalSleepToday,
     stepsToday: stats.stepsToday, loadMinutesToday: stats.loadToday, loadMinutesYesterday: stats.loadYesterday,
     restingHrLatest: stats.rhrLatest, hrvLatest: stats.hrvLatest, zoneMinutesToday: stats.zoneToday,
     restingHrAvg7: stats.rhr, restingHrBaseline: stats.rhrBase, hrvAvg7: stats.hrv, hrvBaseline: stats.hrvBase,
@@ -425,7 +444,8 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
     // Only AI successes are cached (12h); a fallback is never stored, so every
     // page load / Refresh retries the AI instead of replaying the fallback.
     const cacheKey = 'pulse-insight-v2-' + (aggregates.date || '') + '-' + aggregates.recovery + '-' + aggregates.strain
-      + '-' + Math.round(aggregates.monthlyRunKm || 0) + '-' + (aggregates.best5kSeconds || 0) + '-' + (aggregates.best10kSeconds || 0);
+      + '-' + Math.round(aggregates.monthlyRunKm || 0) + '-' + (aggregates.best5kSeconds || 0) + '-' + (aggregates.best10kSeconds || 0)
+      + '-' + Math.round((aggregates.napHoursToday || 0) * 60);
     try {
       const c = localStorage.getItem(cacheKey);
       if (c) {
@@ -480,7 +500,9 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
       <div className="rings">
         <Ring label="Strain · Today" value={stats.strain} has={has} color="#f97316" sub={has ? `${fmt(stats.loadToday)} min workout · ${fmt(stats.stepsToday)} steps today` : '—'} />
         <Ring label="Recovery · Today" value={stats.recovery} has={has} color="#10b981" sub={has ? (stats.recovery >= 80 ? 'Go for quality' : stats.recovery >= 60 ? 'Controlled effort' : 'Take it easy') : '—'} />
-        <Ring label="Sleep · Last night" value={stats.sleepScore} has={has} color="#6366f1" sub={has ? `${fmt(stats.sleepLast, 1)} h last night · need 8 h` : '—'} />
+        <Ring label="Sleep · Last night" value={stats.sleepScore} has={has} color="#6366f1" sub={has ? (stats.napHoursToday > 0
+          ? `${fmt(stats.sleepLast, 1)} h night + ${fmt(stats.napHoursToday, 1)} h nap · ${fmt(stats.totalSleepToday, 1)} h total`
+          : `${fmt(stats.sleepLast, 1)} h last night · need 8 h`) : '—'} />
       </div>
       {has && <details className="howScores">
         <summary>How your scores work — today's inputs</summary>
@@ -488,7 +510,7 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
           <div><h3>Recovery today {stats.recovery}%</h3>
             <p>Starts at <b>65</b>, then adjusts:</p>
             <ul>
-              <li>Last night's sleep {signed(stats.sleepTerm)} — {fmt(stats.sleepLast, 1)} h vs 7.2 h reference × 14 (capped −25…+18)</li>
+              <li>Sleep {signed(stats.sleepTerm)} — effective {fmt(stats.sleepEffective, 1)} h ({fmt(stats.sleepLast, 1)} h last night{stats.napHoursToday > 0 ? ` + half of ${fmt(stats.napHoursToday, 1)} h nap, capped 8 h` : ''}) vs 7.2 h reference × 14 (capped −25…+18)</li>
               <li>Latest HRV {signed(stats.hrvTerm)} — {fmt(stats.hrvLatest)} ms vs 28-day baseline {fmt(stats.hrvBase)} ms (capped ±12)</li>
               <li>Latest resting HR {signed(stats.rhrTerm)} — {fmt(stats.rhrLatest)} bpm vs baseline {fmt(stats.rhrBase)} bpm (capped −12…+8)</li>
               <li>Recent load {stats.loadPenalty} — acute:chronic {fmt(stats.ratio, 2)} (−10 above 1.4) and yesterday {fmt(stats.loadYesterday)} min workout (−5 if ≥90 min)</li>
@@ -499,11 +521,12 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
               <li>Today's steps {fmt(stats.strainSteps, 1)} pts — {fmt(stats.stepsToday)} steps (12,000 = full 30 pts; 7-day avg {fmt(stats.steps)})</li>
               <li>Today's intensity {fmt(stats.strainZone, 1)} pts — {fmt(stats.zoneToday)} zone minutes (60 = full 15 pts)</li>
             </ul><p className="note">Today only = {stats.strain}%. This week so far: {fmt(stats.load7)} min (acute:chronic {fmt(stats.ratio, 2)}).</p></div>
-          <div><h3>Sleep last night {stats.sleepScore}%</h3>
+          <div><h3>Sleep {stats.sleepScore}%</h3>
             <ul>
-              <li>Last night — {fmt(stats.sleepLast, 1)} h of 8 h need = {stats.sleepLast ? fmt(stats.sleepLast / 8 * 100) : '—'} pts (7-day avg {fmt(stats.sleep, 1)} h for context)</li>
+              <li>Last night — {fmt(stats.sleepLast, 1)} h of 8 h need (7-day avg {fmt(stats.sleep, 1)} h for context)</li>
+              {stats.napHoursToday > 0 && <li>Nap today — {fmt(stats.napHoursToday, 1)} h counts at half value; total sleep {fmt(stats.totalSleepToday, 1)} h, effective {fmt(stats.sleepEffective, 1)} h (capped 8 h) = {stats.sleepEffective ? fmt(stats.sleepEffective / 8 * 100) : '—'} pts</li>}
               <li>Consistency −{fmt(stats.sleepSd * 4, 1)} — small factor: night-to-night variation (stdev {fmt(stats.sleepSd, 2)} h × 4)</li>
-            </ul><p className="note">Mainly last night; consistency is only a small adjustment.</p></div>
+            </ul><p className="note">Mainly last night; a nap helps at half value, consistency is only a small adjustment.</p></div>
         </div>
         <p className="note">These are transparent estimates from your Google Health data — not Bevel's proprietary algorithms, and not medical advice. Exact formulas are also in the repo README.</p>
       </details>}
@@ -565,8 +588,11 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
           <BioTile label="Heart rate" value={today?.hrAvg ? `${fmt(today.hrAvg)} bpm avg` : '—'} note={today?.hrMin ? `Low ${fmt(today.hrMin)} · Peak ${fmt(today.hrMax)} bpm` : 'Daily heart rate'}>
             <MiniSpark data={daily} k="hrAvg" color="#fb7185" />
           </BioTile>
-          <BioTile label="Sleep" value={`${fmt(today?.sleepHours, 1)} h`} note={lastSleep ? `${timeOf(lastSleep.start)} → ${timeOf(lastSleep.end)}` : 'Last night'}>
-            <Gauge value={today?.sleepHours} min={0} max={8} color="linear-gradient(90deg,#6366f1,#38bdf8)" left="0" right="8 h need" />
+          <BioTile label="Sleep" value={`${fmt(stats.totalSleepToday ?? today?.totalSleepHours ?? today?.sleepHours, 1)} h`}
+            note={stats.napHoursToday > 0
+              ? `${fmt(stats.sleepLast, 1)} h night + ${fmt(stats.napHoursToday, 1)} h nap`
+              : lastSleep ? `${timeOf(lastSleep.start)} → ${timeOf(lastSleep.end)}` : 'Last night'}>
+            <Gauge value={stats.totalSleepToday ?? today?.totalSleepHours ?? today?.sleepHours} min={0} max={8} color="linear-gradient(90deg,#6366f1,#38bdf8)" left="0" right="8 h need" />
           </BioTile>
         </div></section>
 
@@ -687,11 +713,13 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
     <h2 className="sectionTitle" id="biology">Biology</h2>
     <div className="grid">
       <section className="card bioCard span6" style={{ '--accent': '#818cf8' } as React.CSSProperties}>
-        <BioHead icon="moon" title="Sleep detail · last night" chip={has ? `Sleep ${stats.sleepScore}%` : undefined} />
+        <BioHead icon="moon" title={stats.napHoursToday > 0 ? 'Sleep detail · last night + nap' : 'Sleep detail · last night'} chip={has ? `Sleep ${stats.sleepScore}%` : undefined} />
         <div className="big">{fmt(lastSleep?.minutes !== undefined ? lastSleep.minutes / 60 : stats.sleepLast, 1)}<span className="unit">h asleep</span></div>
         <p className="note bioContext">{stats.sleepLast
-          ? stats.sleepLast >= 8 ? 'Full 8 h banked — recovery gets its best fuel tonight too.'
-            : `${fmt(8 - stats.sleepLast, 1)} h short of the 8 h need · 7-day avg ${fmt(stats.sleep, 1)} h (target 7.5–8.5 h).`
+          ? (stats.napHoursToday > 0
+              ? `${fmt(stats.sleepLast, 1)} h last night + ${fmt(stats.napHoursToday, 1)} h nap today = ${fmt(stats.totalSleepToday, 1)} h total sleep · 7-day night avg ${fmt(stats.sleep, 1)} h (target 7.5–8.5 h).`
+              : stats.sleepLast >= 8 ? 'Full 8 h banked — recovery gets its best fuel tonight too.'
+              : `${fmt(8 - stats.sleepLast, 1)} h short of the 8 h need · 7-day avg ${fmt(stats.sleep, 1)} h (target 7.5–8.5 h).`)
           : 'Sleep stages and score context appear after a tracked night.'}</p>
         {(() => {
           const deep = lastSleep?.deepMin || 0, rem = lastSleep?.remMin || 0, light = lastSleep?.lightMin || 0, awake = lastSleep?.minutesAwake || 0;
@@ -726,6 +754,12 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
             note={lastSleep?.awakenings ? `${lastSleep.awakenings} short awakenings` : undefined} />
           <BioTile label="Time to fall asleep" value={dur(lastSleep?.minutesToFallAsleep)}
             note={lastSleep?.minutesToFallAsleep !== undefined ? (lastSleep.minutesToFallAsleep <= 20 ? 'Falls asleep quickly' : 'Wind-down may help') : undefined} />
+          <BioTile label="Nap today" value={stats.napHoursToday > 0 ? dur(stats.napHoursToday * 60) : '—'}
+            note={stats.napsToday.length
+              ? stats.napsToday.map(n => `${timeOf(n.start)} → ${timeOf(n.end)}`).join(' · ')
+              : 'No nap logged today'} />
+          <BioTile label="Total sleep · night + nap" value={stats.totalSleepToday ? `${fmt(stats.totalSleepToday, 1)} h` : '—'}
+            note={stats.totalSleep24h ? `${fmt(stats.totalSleep24h, 1)} h in last 24 h` : 'Main night plus naps'} />
         </div>
         <Spark data={daily} k="sleepHours" color="#818cf8" /></section>
 
@@ -860,6 +894,7 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
         <summary>Connection diagnostics · {data.diagnostics.length - errs.length}/{data.diagnostics.length} data types OK{errs.length ? ` · ${errs.length} error${errs.length > 1 ? 's' : ''}: ${errs.map(d => d.type).join(', ')}` : ' · no errors'}</summary>
         <p className="note">Per data type from Google Health API (no tokens shown). “OK · 0 points” means Google returned nothing for that type.</p>
         <p className="note">Steps audit · last 28 calendar days: {fmt(stats.stepsTotal28)} total · avg {fmt(stats.stepsAvg28)}/day · {stats.stepsDays28} days with steps ({stats.stepsGoogleDays28} Google Health, {stats.stepsAppleDays28} Apple fallback) · peak {fmt(stats.maxStepsDay?.steps)} on {stats.maxStepsDay?.date || '—'}. Per day Google calendar-day steps win; Apple Shortcut rolling-24h steps only fill days Google has none; sources are never summed.</p>
+        <p className="note">Sleep sessions: {stats.sleepSessions} loaded ({stats.sleepNaps} naps) · nap today {stats.napHoursToday > 0 ? dur(stats.napHoursToday * 60) : 'none'} · latest sleep session ended {stats.latestSleepEnd ? new Date(stats.latestSleepEnd).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—'}. Main night and naps are separate Google Health sessions; both are shown, never collapsed by date.</p>
         <div className="diagList">{data.diagnostics.map((d, i) => <div className="diagRow" key={i}>
           <span className={d.ok ? 'diagOk' : 'diagErr'}>{d.ok ? '✓' : '✗'}</span>
           <span className="diagType">{d.type}</span>

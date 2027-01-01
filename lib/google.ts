@@ -1,4 +1,5 @@
 import type {Session} from './session';
+import {sleepByDate, istDateOf} from './sleep';
 export const SCOPES=['openid','email','profile','https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly','https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly','https://www.googleapis.com/auth/googlehealth.sleep.readonly'];
 export async function refresh(session:Session):Promise<Session>{
  if(session.expiresAt>Date.now()+60000||!session.refreshToken)return session;
@@ -11,16 +12,25 @@ export type Diag={type:string;ok:boolean;status?:number;count:number;error?:stri
 const diags:Diag[]=[];
 function errText(j:any,status:number){const e=j?.error;const msg=e?.message||e?.status||JSON.stringify(j||{}).slice(0,220);return `HTTP ${status}: ${msg}`;}
 async function list(token:string,type:string,filter:string,pageSize=500):Promise<Point[]>{
- const u=new URL(`https://health.googleapis.com/v4/users/me/dataTypes/${type}/dataPoints`);
- u.searchParams.set('filter',filter);u.searchParams.set('pageSize',String(pageSize));
+ // Follow nextPageToken: a single page silently truncates. Sleep was
+ // fetched with pageSize 25 over a 90-day window (~90 nights + naps), so
+ // the most recent sessions — including an afternoon nap — could be cut.
+ const pts:Point[]=[];let pageToken:string|undefined;
  try{
-  const r=await fetch(u,{headers:{Authorization:`Bearer ${token}`},cache:'no-store'});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok){diags.push({type,ok:false,status:r.status,count:0,error:errText(j,r.status)});console.error('Health API',type,r.status,JSON.stringify(j).slice(0,500));return [];}
-  const pts=j.dataPoints||[];
-  diags.push({type,ok:true,status:r.status,count:pts.length});
+  for(let page=0;page<20;page++){
+   const u=new URL(`https://health.googleapis.com/v4/users/me/dataTypes/${type}/dataPoints`);
+   u.searchParams.set('filter',filter);u.searchParams.set('pageSize',String(pageSize));
+   if(pageToken)u.searchParams.set('pageToken',pageToken);
+   const r=await fetch(u,{headers:{Authorization:`Bearer ${token}`},cache:'no-store'});
+   const j=await r.json().catch(()=>({}));
+   if(!r.ok){diags.push({type,ok:false,status:r.status,count:pts.length,error:errText(j,r.status)});console.error('Health API',type,r.status,JSON.stringify(j).slice(0,500));return pts;}
+   pts.push(...(j.dataPoints||[]));
+   pageToken=j.nextPageToken||undefined;
+   if(!pageToken)break;
+  }
+  diags.push({type,ok:true,status:200,count:pts.length});
   return pts;
- }catch(e){diags.push({type,ok:false,count:0,error:String(e)});return [];}
+ }catch(e){diags.push({type,ok:false,count:pts.length,error:String(e)});return pts;}
 }
 // Discovery doc (health.googleapis.com/$discovery/rest?version=v4): dailyRollUp
 // max range is 14 days (and max pageSize 14) for heart-rate, active-minutes and
@@ -73,7 +83,9 @@ export async function fetchHealth(sessionIn:Session){
         sleep,rhr,hrv,spo2,respRate,skinTemp,vo2,weight,height,bodyFat,glucose,spo2Samples,exercise]=await Promise.all([
   R('steps'),R('distance'),R('active-energy-burned'),R('total-calories'),R('floors'),R('heart-rate'),
   R('active-minutes'),R('active-zone-minutes'),R('altitude'),R('sedentary-period'),
-  L('sleep',`sleep.interval.civil_end_time >= "${date}"`,25),
+  // Sleep sessions: main nights + naps are separate points; 90 days needs
+  // well over 25. Page through all of them (see list()).
+  L('sleep',`sleep.interval.civil_end_time >= "${date}"`,100),
   L('daily-resting-heart-rate',`daily_resting_heart_rate.date >= "${date}"`),
   L('daily-heart-rate-variability',`daily_heart_rate_variability.date >= "${date}"`),
   L('daily-oxygen-saturation',`daily_oxygen_saturation.date >= "${date}"`),
@@ -137,14 +149,22 @@ export async function fetchHealth(sessionIn:Session){
   const inPeriod=num(sum,['minutesInSleepPeriod']);
   const stages:Record<string,number>={};
   (sum.stagesSummary||[]).forEach((x:any)=>{const m=num(x,['minutes']);if(m!==undefined)stages[String(x.type||'').toLowerCase()]=m;});
-  return{date:day(s.interval?.civilEndTime||en),start:st,end:en,minutes:mins,
+  return{date:day(s.interval?.civilEndTime)||istDateOf(en),start:st,end:en,minutes:mins,
    minutesAwake:num(sum,['minutesAwake']),minutesToFallAsleep:num(sum,['minutesToFallAsleep']),
    minutesInPeriod:inPeriod,efficiency:(mins&&inPeriod)?Math.round(mins/inPeriod*1000)/10:undefined,
    awakenings:(s.shortAwakenings||[]).length||undefined,
    outOfBed:(s.outOfBedSegments||[]).length||undefined,
    deepMin:stages['deep'],remMin:stages['rem'],lightMin:stages['light'],awakeMin:stages['awake']};
- }).filter(s=>s.minutes&&s.date).sort((a,b)=>a.date.localeCompare(b.date));
- sleeps.forEach(s=>set(s.date,'sleepHours',(s.minutes||0)/60));
+ }).filter(s=>s.minutes&&s.date).sort((a,b)=>String(a.end||a.start||a.date).localeCompare(String(b.end||b.start||b.date)));
+ // Multiple sessions can end the same date (main night + afternoon nap):
+ // daily sleepHours is the main night only; naps/total tracked separately
+ // instead of one session overwriting the other. See lib/sleep.ts.
+ sleepByDate(sleeps).forEach(d=>{
+   if(d.mainMinutes!==undefined)set(d.date,'sleepHours',d.mainMinutes/60);
+   if(d.napMinutes>0)set(d.date,'napHours',d.napMinutes/60);
+   set(d.date,'totalSleepHours',d.totalMinutes/60);
+   set(d.date,'sleepSessions',d.sessions);
+ });
 
  const workouts=exercise.map(p=>{const e=p.exercise||p;const st=e.interval?.startTime,en=e.interval?.endTime;
   const durMinVal=durMin(e.activeDuration);
