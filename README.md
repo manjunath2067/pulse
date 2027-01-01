@@ -115,18 +115,24 @@ return errors/empty until Google adds one.
 
 Apple has no web API. Pulse supports, in priority order:
 
-1. **iOS Shortcut + Personal Automation (automatic daily, recommended).**
-   Set `INGEST_TOKEN` (long random string) in Vercel env, redeploy. Create a
-   Shortcut "Pulse Sync" that reads today's Health samples (Find Health
-   Samples → Calculate Statistics), builds aggregate JSON
-   `{"daily":[{"date":"yyyy-MM-dd","steps":...,"distanceKm":...,"calories":...,"floors":...,"foodKcal":...,"waterMl":...,"restingHr":...,"hrv":...,"weightKg":...}]}`,
-   and POSTs it via Get Contents of URL to
+1. **Pulse Sync v5 Shortcut + Personal Automation (automatic daily,
+   recommended).** Set `INGEST_TOKEN` (long random string) in Vercel env,
+   redeploy. On iPhone: Settings → Apps → Shortcuts → Advanced → turn ON
+   **Allow Sharing Large Amounts of Data** (otherwise iOS blocks the sync:
+   "trying to share N Health items, which is not allowed"). Add the signed
+   `Pulse Sync v5.shortcut` file, paste the token at the import prompt, run
+   once tapping **Always Allow** on every Health/network prompt, then add a
+   Personal Automation: Time of Day 7:00 AM daily, Run Immediately, Run
+   Shortcut → Pulse Sync v5. v5 posts one metric per POST (20 metrics:
+   steps, distance, active calories, floors, resting HR, weight, heart
+   rate, food, water, protein, carbs, fat, sleep, walking speed, step
+   length, respiratory rate, body fat, then known-empty blood oxygen,
+   exercise minutes, HRV last) to
    `https://pulse-voij.vercel.app/api/ingest/apple-health` with header
-   `x-ingest-token: <your token>`. Add a Personal Automation: Time of Day
-   7:00 AM daily, Run Immediately, Run Shortcut. Full step list is in the
-   in-app "Connect Apple Health" card. Apple does not allow importing
-   unsigned `.shortcut` files generated outside iOS, so the Shortcut is
-   created on-device from those steps.
+   `x-ingest-token`. Find Health Samples halts on an empty type, so a
+   "No Samples Found" dialog for the last three is expected and harmless —
+   everything before them already synced. The token in the distributed
+   file is a placeholder replaced at import.
 2. **Health Auto Export app automation** — point its REST API export at the
    same endpoint with the same token header; HAE JSON is auto-detected
    (metrics, workouts, sleep).
