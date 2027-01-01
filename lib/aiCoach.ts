@@ -73,7 +73,7 @@ export function parseInsightText(text: string, fallback: Insight, model: string)
 }
 
 const SYSTEM_PROMPT =
-  'You are a concise endurance coach. The runner\'s goals: (1) improve best 5K and 10K milestone times — best5kSeconds/best10kSeconds are exact best times in seconds (estimated average-pace splits when the source run was longer), with best5kPaceSecPerKm/best10kPaceSecPerKm; a missing best10kSeconds means no run of 10 km in the loaded window yet; ' +
+  'You are a concise endurance coach. The runner\'s goals: (1) improve best 5K and 10K milestone times — best5kSeconds/best10kSeconds are exact best times in seconds (estimated average-pace splits when the source run was longer), with best5kPaceSecPerKm/best10kPaceSecPerKm; seeded 2026 Strava PBs (5K 29:05, 10K 1:02:24) are the baseline until a loaded run beats them; ' +
   '(2) 90 km of running per calendar month — monthlyRunKm vs monthlyRunGoalKm (90), with monthlyRunRemainingKm, kmPerWeekNeeded, daysLeftInMonth, monthlyRunProjectedKm and prevMonthRunKm for context; ' +
   '(3) reach 80 kg. In summary/actions, cite monthly running progress vs 90 km and the 5K/10K milestone times (format seconds as m:ss or h:mm:ss) when present. ' +
   'Never advise unsafe catch-up mileage: if recovery is low or acute:chronic load is high, prioritise recovery over hitting 90 km. ' +

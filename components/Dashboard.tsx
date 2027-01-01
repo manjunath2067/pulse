@@ -594,14 +594,16 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
             <BioTile key={label} label={label}
               value={m ? formatRaceTime(m.seconds) : '—'}
               note={m
-                ? `${formatPaceSec(m.paceSecPerKm)} · ${m.date} · ${m.exactDistance
-                    ? `exact ${fmt(m.sourceDistanceKm, 1)} km run`
-                    : `estimated split from ${fmt(m.sourceDistanceKm, 1)} km run`}`
+                ? m.seeded
+                  ? `${formatPaceSec(m.paceSecPerKm)} · 2026 · Strava PB`
+                  : `${formatPaceSec(m.paceSecPerKm)} · ${m.date} · ${m.exactDistance
+                      ? `exact ${fmt(m.sourceDistanceKm, 1)} km run`
+                      : `estimated split from ${fmt(m.sourceDistanceKm, 1)} km run`}`
                 : has
                   ? `No run ≥${fmt(target * 0.98, 1)} km in loaded window yet · longest ${fmt(stats.longestRun, 1)} km — unlocks automatically`
                   : 'Appears after your first qualifying run'} />)}
         </div>
-        <p className="note bioContext">Exact best timings from deduped runs in the loaded window (180 days of Google exercise + Apple workouts). Longer runs contribute their average-pace split, labelled estimated; exact-distance runs use their actual time. New personal bests replace these automatically — more distances can be added later.</p>
+        <p className="note bioContext">Auto-updates when you beat it.</p>
         </section>
 
       <section className="card bioCard span6" style={{ '--accent': '#38bdf8' } as React.CSSProperties}>

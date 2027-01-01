@@ -6,13 +6,14 @@ running goals, workouts and AI/rule-based coach insights.
 
 ## Running goals (updated 2027-01-01)
 - **Milestones: best 5K and best 10K exact timings** (more distances can be
-  added later) — computed from deduped run workouts in the loaded window
-  (Google exercise fetch covers 180 days / 100 sessions, plus Apple
-  workouts). A run covering ≥98% of the target qualifies; its average pace
+  added later) — seeded with the owner's 2026 Strava PBs (5K 29:05,
+  10K 1:02:24, labelled "2026 · Strava PB"); a computed best from deduped
+  run workouts in the loaded window (Google exercise fetch covers 180 days /
+  100 sessions, plus Apple workouts) replaces a seeded PB only when strictly
+  faster. A run covering ≥98% of the target qualifies; its average pace
   × target distance gives the milestone time, so exact-distance runs use
   their actual duration and longer runs contribute a labelled estimated
-  split. Personal bests older than the loaded window are not shown. New
-  bests replace the card automatically. See `lib/milestones.ts`.
+  split. See `lib/milestones.ts`.
 - **90 km of running per calendar month** — dashboard shows current-month
   progress vs 90 km (remaining, km/week needed, pace projection after day 7)
   and a last-6-months bar chart. Run-type workouts only, IST calendar months,

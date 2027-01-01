@@ -11,8 +11,10 @@
 // can only be equal or quicker. Estimated splits are labelled as such in
 // the UI; exact-distance runs (within 100 m of the target) are not.
 // Only the loaded window is searched (Google exercise: 180 days / 100
-// sessions, plus Apple workouts), so older personal bests outside that
-// window are not shown until a run in the window beats them.
+// sessions, plus Apple workouts), so the owner's known 2026 Strava personal
+// bests are seeded as the baseline (5K 29:05, 10K 1:02:24 — owner confirmed
+// 2027-01-01). A computed loaded-window best replaces a seeded PB only when
+// it is strictly faster; seeded entries are labelled "2026 · Strava PB".
 // Structural subset of lib/workouts Workout (kept import-free so the module
 // loads directly under `node --test` type-stripping, like the other libs).
 export type MilestoneRun = { date: string; type: string; minutes?: number; distanceKm?: number };
@@ -28,13 +30,32 @@ export type Milestone = {
   sourceMinutes: number;    // duration of the source run
   exactDistance: boolean;   // source run was (within 100 m) the target distance
   estimated: boolean;       // true when scaled from a longer/shorter run's pace
+  seeded?: boolean;         // owner's known 2026 Strava PB baseline
 };
+
+// Owner's 2026 Strava personal bests (confirmed 2027-01-01), seeded because
+// they predate the loaded Google/Apple window.
+export const SEEDED_PBS: Record<number, number> = {
+  5: 29 * 60 + 5,        // 29:05
+  10: 3600 + 2 * 60 + 24, // 1:02:24
+};
+
+function seededMilestone(targetKm: number): Milestone | undefined {
+  const seconds = SEEDED_PBS[targetKm];
+  if (!seconds) return undefined;
+  return {
+    targetKm, seconds, paceSecPerKm: Math.round(seconds / targetKm),
+    date: '2026', sourceDistanceKm: targetKm, sourceMinutes: seconds / 60,
+    exactDistance: true, estimated: false, seeded: true,
+  };
+}
 
 const MIN_PACE_MIN_PER_KM = 2.5;  // sanity bounds: exclude mislabelled
 const MAX_PACE_MIN_PER_KM = 12;   // walks / GPS errors from run milestones
 
 export function bestMilestone(workouts: MilestoneRun[], targetKm: number): Milestone | undefined {
-  let best: Milestone | undefined;
+  // Seeded PB is the baseline; a computed best replaces it only if faster.
+  let best: Milestone | undefined = seededMilestone(targetKm);
   for (const w of workouts) {
     if (!isRun(w.type)) continue;
     const dist = w.distanceKm, mins = w.minutes;
