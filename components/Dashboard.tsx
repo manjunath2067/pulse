@@ -63,8 +63,15 @@ function Spark({ data, k, color }: { data: Day[]; k: keyof Day; color: string })
     <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="2.2" fill={color} />
   </svg>;
 }
-function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
-  return <div className="stat"><div className="label">{label}</div><div className="statValue">{value}</div>{note && <p className="note">{note}</p>}</div>;
+function Stat({ label, value, note, nowrap }: { label: string; value: string; note?: string; nowrap?: boolean }) {
+  return <div className="stat"><div className="label">{label}</div><div className={nowrap ? 'statValue nowrap' : 'statValue'}>{value}</div>{note && <p className="note">{note}</p>}</div>;
+}
+
+// Apple logo (mobile brand mark), inline SVG in currentColor — replaces the fruit emoji.
+function AppleIcon() {
+  return <svg className="appleIcon" viewBox="0 0 384 512" role="img" aria-label="Apple" focusable="false">
+    <path fill="currentColor" d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z" />
+  </svg>;
 }
 
 
@@ -409,7 +416,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
 
       <section className="card span12"><h2>Recent workouts</h2>
         {merged.workouts.length ? <div className="tableWrap"><table><thead><tr><th>Date</th><th>Type</th><th>Duration</th><th>Distance</th><th>Pace</th><th>Avg HR</th><th>Calories</th><th>Elev.</th><th>Details</th></tr></thead>
-          <tbody>{[...merged.workouts].slice(-12).reverse().map((w, i) => <tr key={i}><td>{w.date}{w.start ? ` ${timeOf(w.start)}` : ''}</td><td>{w.type}{w.hasGps === false ? ' (indoor/no GPS)' : ''}</td>
+          <tbody>{[...merged.workouts].slice(-5).reverse().map((w, i) => <tr key={i}><td>{w.date}{w.start ? ` ${timeOf(w.start)}` : ''}</td><td>{w.type}{w.hasGps === false ? ' (indoor/no GPS)' : ''}</td>
             <td>{dur(w.minutes)}</td><td>{w.distanceKm ? `${fmt(w.distanceKm, 1)} km` : '—'}</td><td>{paceFmt(w.paceMinPerKm)}</td>
             <td>{w.avgHr ? `${fmt(w.avgHr)} bpm` : '—'}</td><td>{fmt(w.calories)}</td><td>{w.elevationGainM ? `${fmt(w.elevationGainM)} m` : '—'}</td>
             <td>{[w.steps ? `${fmt(w.steps)} steps` : '', w.activeZoneMinutes ? `${fmt(w.activeZoneMinutes)} AZM` : '', w.cadence ? `${fmt(w.cadence)} spm` : '', w.strideLengthM ? `stride ${fmt(w.strideLengthM, 2)} m` : ''].filter(Boolean).join(' · ') || '—'}</td></tr>)}</tbody></table></div>
@@ -432,11 +439,15 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       <section className="card span6"><div className="label">Sleep detail · last night</div>
         <div className="big">{fmt(lastSleep?.minutes !== undefined ? lastSleep.minutes / 60 : stats.sleepLast, 1)}<span className="unit"> h asleep</span></div>
         <div className="statGrid small">
-          <Stat label="Bed → wake" value={lastSleep ? `${timeOf(lastSleep.start)} → ${timeOf(lastSleep.end)}` : '—'} />
+          <Stat label="Bed → wake" nowrap value={lastSleep ? `${timeOf(lastSleep.start)} → ${timeOf(lastSleep.end)}` : '—'} />
           <Stat label="Efficiency" value={lastSleep?.efficiency ? `${fmt(lastSleep.efficiency, 1)}%` : '—'} />
           <Stat label="Awake in bed" value={dur(lastSleep?.minutesAwake)} note={lastSleep?.awakenings ? `${lastSleep.awakenings} short awakenings` : undefined} />
           <Stat label="Time to fall asleep" value={dur(lastSleep?.minutesToFallAsleep)} />
-          <Stat label="Deep / REM / Light" value={lastSleep?.deepMin !== undefined ? `${dur(lastSleep.deepMin)} / ${dur(lastSleep.remMin)} / ${dur(lastSleep.lightMin)}` : '—'} />
+          {lastSleep?.deepMin !== undefined && <div className="sleepStages">
+            <div className="stat"><div className="label">Deep</div><div className="statValue nowrap">{dur(lastSleep.deepMin)}</div></div>
+            <div className="stat"><div className="label">REM</div><div className="statValue nowrap">{dur(lastSleep.remMin)}</div></div>
+            <div className="stat"><div className="label">Light</div><div className="statValue nowrap">{dur(lastSleep.lightMin)}</div></div>
+          </div>}
           <Stat label="7-day avg" value={`${fmt(stats.sleep, 1)} h`} note="Target 7.5–8.5 h" />
         </div>
         <Spark data={daily} k="sleepHours" color="#818cf8" /></section>
@@ -446,7 +457,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
         <div className="statGrid small">
           <Stat label="HRV · 7-day avg" value={`${fmt(stats.hrv)} ms`} note={stats.hrvBase ? `Baseline ${fmt(stats.hrvBase)} ms` : undefined} />
           <Stat label="SpO₂ · 7-day avg" value={`${fmt(stats.spo2, 1)}%`} note={today?.spo2Low ? `Low ${fmt(today.spo2Low, 1)}%` : undefined} />
-          <Stat label="HR today avg / low / peak" value={today?.hrAvg ? `${fmt(today.hrAvg)} / ${fmt(today.hrMin)} / ${fmt(today.hrMax)}` : '—'} />
+          <Stat label="HR today avg / low / peak" nowrap value={today?.hrAvg ? `${fmt(today.hrAvg)} / ${fmt(today.hrMin)} / ${fmt(today.hrMax)}` : '—'} />
           <Stat label="Respiratory rate" value={today?.respiratoryRate ? `${fmt(today.respiratoryRate, 1)} /min` : '—'} />
           <Stat label="Skin temperature" value={today?.skinTempC ? `${fmt(today.skinTempC, 1)} °C` : '—'} note={today?.skinTempBaselineC ? `Baseline ${fmt(today.skinTempBaselineC, 1)} °C` : undefined} />
           <Stat label="VO₂ max" value={today?.vo2Max ? fmt(today.vo2Max, 1) : '—'} note="ml/kg/min" />
@@ -460,7 +471,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
           {bmi ? ` BMI ${fmt(bmi, 1)} (height ${fmt(merged.heightCm)} cm).` : ''}{today?.bodyFatPct ? ` Body fat ${fmt(today.bodyFatPct, 1)}%.` : ''}</p>
         <Spark data={daily} k="weightKg" color="#fb923c" /></section>
 
-      <section className="card span8"><div className="label">Nutrition · today · Apple Health</div>
+      <section className="card span8"><div className="label">Nutrition · today · <AppleIcon /> Apple Health</div>
         {today?.foodKcal ? <>
           <div className="big">{fmt(today.foodKcal)}<span className="unit"> kcal eaten</span></div>
           {(() => { const mk = (today.proteinG || 0) * 4 + (today.carbsG || 0) * 4 + (today.fatG || 0) * 9; return <>
@@ -481,7 +492,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
         </> : <><div className="big">—</div><p className="note">No water log yet — Apple Health sync fills this.</p></>}
         <Spark data={daily} k="waterMl" color="#38bdf8" /></section>
 
-      {(today?.walkingSpeedKmh || today?.stepLengthCm || today?.asymmetryPct) ? <section className="card span4"><div className="label">Walking metrics · Apple Health</div>
+      {(today?.walkingSpeedKmh || today?.stepLengthCm || today?.asymmetryPct) ? <section className="card span4"><div className="label">Walking metrics · <AppleIcon /> Apple Health</div>
         <div className="statGrid small">
           <Stat label="Walking speed" value={today?.walkingSpeedKmh ? `${fmt(today.walkingSpeedKmh, 1)} km/h` : '—'} />
           <Stat label="Step length" value={today?.stepLengthCm ? `${fmt(today.stepLengthCm, 1)} cm` : '—'} />
@@ -507,7 +518,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       </details>;
     })()}
 
-    <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}{apple ? ` · 🍎 Apple Health synced${appleSyncAt ? ' ' + new Date(appleSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}` : ''}. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Scores are transparent estimates, not medical advice.</p>
+    <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}{apple ? <> · <AppleIcon /> Apple Health synced{appleSyncAt ? ' ' + new Date(appleSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}</> : ''}. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Scores are transparent estimates, not medical advice.</p>
 
     <nav className="bottomNav" aria-label="Sections">
       {nav.map(([id, icon, label]) => <button key={id} className={tab === id ? 'navBtn active' : 'navBtn'} aria-current={tab === id ? 'true' : undefined} onClick={() => go(id)}>

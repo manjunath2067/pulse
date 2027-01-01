@@ -244,3 +244,30 @@ html[data-theme="light"] .badge{color:#c2410c;background:rgba(249,115,22,.14)}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;scroll-behavior:auto!important}
 }
+
+/* --- 2027-01-01 typography softening (owner screenshot: harsh dark-black fonts,
+   awkward wraps in sleep card) + Apple logo icon --- */
+/* Softer ink both themes: slate-800-ish in light (was near-black #081120),
+   off-white in dark (was near-pure #f5f7fa). Contrast stays AA on cards. */
+:root{--text:#e4eaf2;--muted:#96a5ba}
+html[data-theme="light"]{--text:#1e293b;--muted:#52637a;--faint:#6d7f97}
+/* Values/headings: 700 not 800/900, slightly smaller responsive sizes */
+.brand{font-weight:700}
+.heroText h1{font-weight:700}
+.card h2,.sectionTitle,.howGrid h3{font-weight:700}
+.ringValue{font-weight:700}
+.big{font-size:clamp(28px,7.5vw,40px);font-weight:700;letter-spacing:-.02em}
+.big.small{font-size:24px}
+.big .unit{margin-left:6px;font-size:14px;font-weight:500}
+.statValue{font-size:clamp(17px,4.8vw,22px);font-weight:700;letter-spacing:-.015em}
+.statValue.nowrap{white-space:nowrap;overflow-wrap:normal;font-size:clamp(14.5px,4.2vw,19px)}
+.label{font-weight:700}
+.macroHead b{font-weight:700}
+.chip,.btn,.navBtn,.ringLabelBelow,.howScores summary,.diagnostics summary,.diagType,.monthKm,.monthLabel{font-weight:600}
+.badge,.watchout,.diagOk,.diagErr{font-weight:700}
+@media(max-width:560px){.big{font-size:clamp(27px,8vw,34px)}.statValue{font-size:19px}.statValue.nowrap{font-size:15px}}
+/* Sleep stages as 3 mini stats on their own full-width row (no "1h 2m / 1h 25m / 4h 2m" wrap) */
+.sleepStages{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+/* Apple logo icon (inline SVG, currentColor) */
+.appleIcon{width:13px;height:13px;display:inline-block;vertical-align:-1.5px}
+.label .appleIcon{width:11px;height:11px;vertical-align:-1px}
