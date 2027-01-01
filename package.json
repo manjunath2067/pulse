@@ -1,11 +1,1 @@
-{
-  "name": "pulse-tools",
-  "private": true,
-  "description": "Dev/test tooling for the static in-browser site (the site itself needs no build).",
-  "scripts": {
-    "sync": "sh scripts/sync-site.sh",
-    "test:browser": "node scripts/node-smoke.js",
-    "test:render": "node scripts/render-smoke.js"
-  },
-  "devDependencies": { "@zip.js/zip.js": "^2.7.0", "chart.js": "^4.4.0", "jsdom": "*", "pyodide": "0.26.4" }
-}
+{"dependencies":{"jszip":"^3.10.1","next":"^15.3.0","react":"^19.1.0","react-dom":"^19.1.0"},"devDependencies":{"@types/node":"^22.0.0","@types/react":"^19.1.0","@types/react-dom":"^19.1.0","typescript":"^5.8.0"},"name":"pulse","private":true,"scripts":{"build":"next build","dev":"next dev","start":"next start"},"version":"2.0.0"}
