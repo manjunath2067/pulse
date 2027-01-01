@@ -29,21 +29,75 @@ async function load(): Promise<Stored | null> {
   if (kvUrl() && kvToken()) { const v = await kv(['GET', 'pulse:apple-health']); return v ? JSON.parse(v) : null; }
   return g.__pulseApple || null;
 }
+// Extract a JSON value from whatever the Shortcut actually sent: raw JSON,
+// text/plain, a File body (possibly multipart/form-data with the JSON in a
+// file/text field), form-urlencoded values, JSON embedded in surrounding
+// text, smart quotes, BOM. Returns {body} or {diag} for the error response.
+function extractJson(text: string): any | undefined {
+  if (!text) return undefined;
+  let s = text.replace(/^﻿/, '').trim();
+  const tries = [s,
+    s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'")];
+  for (const t of tries) { try { return JSON.parse(t); } catch { /* next */ } }
+  // JSON anywhere in the body: widest {...} or [...] span.
+  for (const [open, close] of [['{', '}'], ['[', ']']] as const) {
+    const a = s.indexOf(open), b = s.lastIndexOf(close);
+    if (a >= 0 && b > a) {
+      const span = s.slice(a, b + 1);
+      for (const t of [span, span.replace(/[“”]/g, '"').replace(/[‘’]/g, "'")])
+        try { return JSON.parse(t); } catch { /* next */ }
+    }
+  }
+  // Form-urlencoded: a field value may itself be the JSON.
+  if (s.includes('=')) for (const pair of s.split('&')) {
+    const v = pair.slice(pair.indexOf('=') + 1);
+    try { const dec = decodeURIComponent(v.replace(/\+/g, ' '));
+      const j = extractJson(dec); if (j !== undefined) return j; } catch { /* next */ }
+  }
+  return undefined;
+}
+async function readBody(req: NextRequest): Promise<{ body: any; diag: any }> {
+  const contentType = req.headers.get('content-type') || '';
+  const diag: any = { contentType: contentType || null };
+  if (/multipart\/form-data/i.test(contentType)) {
+    try {
+      const form = await req.formData(); const fields: string[] = [];
+      for (const [k, v] of form.entries()) {
+        fields.push(k);
+        const text = typeof v === 'string' ? v : await v.text();
+        diag.bodyLength = (diag.bodyLength || 0) + text.length;
+        const j = extractJson(text); if (j !== undefined) { diag.fields = fields; return { body: j, diag }; }
+      }
+      diag.fields = fields;
+    } catch { /* fall through to text */ }
+  }
+  const text = await req.text().catch(() => '');
+  diag.bodyLength = text.length;
+  diag.bodyPreview = text.slice(0, 120);
+  return { body: extractJson(text), diag };
+}
 export async function POST(req: NextRequest) {
   const expected = process.env.INGEST_TOKEN || '';
   if (!expected) return NextResponse.json({ error: 'ingest-not-configured',
     message: 'Set INGEST_TOKEN in Vercel env vars, then redeploy.' }, { status: 503 });
   const given = req.headers.get('x-ingest-token') || (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (given !== expected) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  let body: any;
-  // Read as text first: Shortcut File body may not carry a JSON content-type.
-  try { body = JSON.parse((await req.text()).trim()); }
-  catch { return NextResponse.json({ error: 'invalid-json' }, { status: 400 }); }
+  const { body, diag } = await readBody(req);
+  if (body === undefined)
+    return NextResponse.json({ error: 'invalid-json',
+      message: 'No JSON found in request body.', received: diag }, { status: 400 });
   try {
     const parsed = parseHealthAutoExport(body);
-    if (!parsed.daily.length && !parsed.workouts.length)
+    if (!parsed.daily.length && !parsed.workouts.length) {
+      const root = body?.data || body || {};
       return NextResponse.json({ error: 'no-recognisable-data',
-        message: 'Send Health Auto Export JSON or {daily:[{date,steps,...}],workouts:[],sleep:[]}' }, { status: 422 });
+        message: 'Send Health Auto Export JSON or {daily:[{date,steps,...}],workouts:[],sleep:[]}',
+        received: { ...diag, keys: root && typeof root === 'object' ? Object.keys(root) : typeof root,
+          dailyRaw: Array.isArray(root?.daily) ? root.daily.length : null,
+          firstDailyKeys: Array.isArray(root?.daily) && root.daily[0] ? Object.keys(root.daily[0]) : null,
+          firstDailyDate: Array.isArray(root?.daily) ? String(root.daily[0]?.date ?? '') : null } },
+        { status: 422 });
+    }
     // Merge with previously stored aggregates so daily Shortcut posts accumulate history.
     const prev = await load().catch(() => null);
     let merged = parsed;
@@ -60,7 +114,9 @@ export async function POST(req: NextRequest) {
         heightCm: parsed.heightCm || prev.data.heightCm };
     }
     const stored = await save(merged);
-    return NextResponse.json({ ok: true, days: merged.daily.length, workouts: merged.workouts.length,
+    return NextResponse.json({ ok: true,
+      receivedFields: parsed.daily.flatMap(d => Object.keys(d).filter(k => k !== 'date')),
+      days: merged.daily.length, workouts: merged.workouts.length,
       sleepNights: merged.sleep.length, storedAt: stored.storedAt, persistence: stored.persistence,
       note: stored.persistence === 'memory'
         ? 'Stored in server memory only (ephemeral). Add Vercel KV/Upstash env vars for durable storage; dashboard also caches in your browser.'

@@ -128,28 +128,79 @@ const HAE_AVG: Record<string, string> = { resting_heart_rate: 'restingHr', heart
   walking_asymmetry_percentage: 'asymmetryPct' };
 const HAE_SET: Record<string, string> = { weight_body_mass: 'weightKg', body_fat_percentage: 'bodyFatPct', blood_glucose: 'bloodGlucose' };
 // Shortcut JSON quotes numbers as strings (so empty metrics stay valid JSON:
-// "hrv":"" instead of "hrv":). Coerce numeric strings, drop blank/invalid.
+// "hrv":"" instead of "hrv":). Interpolated Shortcut statistics can also carry
+// thousands separators ("3,214", Indian grouping "1,23,456") and unit suffixes
+// ("5.2 km", "72 bpm", "88.3 kg", "98 %"). Extract the first numeric token.
 const num = (v: any): number | undefined => {
   if (typeof v === 'number') return isFinite(v) ? v : undefined;
-  if (typeof v === 'string') { const s = v.trim().replace(/,/g, ''); if (!s) return undefined;
-    const n = Number(s); return isFinite(n) ? n : undefined; }
+  if (typeof v === 'string') {
+    const s = v.replace(/,/g, '').replace(/−/g, '-').trim(); if (!s) return undefined;
+    const m = s.match(/-?\d+(?:\.\d+)?/); if (!m) return undefined;
+    const n = Number(m[0]); return isFinite(n) ? n : undefined;
+  }
   return undefined;
 };
+// Shortcut Format Date output is not guaranteed yyyy-MM-dd (generated-shortcut
+// parameters may fall back to a locale format like "1 Jan 2027", "01/01/2027"
+// or "Friday, 1 January 2027 at 12:45"). Normalise every plausible shape.
+const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const pad = (n: number) => String(n).padStart(2, '0');
+const ymd = (y: number, m: number, d: number): string | undefined =>
+  (y >= 2000 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31) ? `${y}-${pad(m)}-${pad(d)}` : undefined;
+export function normalizeDate(v: any): string | undefined {
+  if (typeof v === 'number' && isFinite(v) && v > 0) {
+    const ms = v > 1e12 ? v : v * 1000;
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(ms));
+  }
+  if (typeof v !== 'string') return undefined;
+  const s = v.trim(); if (!s) return undefined;
+  let m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return ymd(+m[1], +m[2], +m[3]);
+  m = s.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
+  if (m) { const a = +m[1], b = +m[2];
+    // India locale is DD/MM/YYYY; swap only when that reading is impossible.
+    return a > 12 ? ymd(+m[3], b, a) : b > 12 ? ymd(+m[3], a, b) : ymd(+m[3], b, a); }
+  m = s.match(/(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})/);
+  if (m && MONTHS[m[2].slice(0, 3).toLowerCase()]) return ymd(+m[3], MONTHS[m[2].slice(0, 3).toLowerCase()], +m[1]);
+  m = s.match(/([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})/);
+  if (m && MONTHS[m[1].slice(0, 3).toLowerCase()]) return ymd(+m[3], MONTHS[m[1].slice(0, 3).toLowerCase()], +m[2]);
+  const t = Date.parse(s);
+  if (isFinite(t)) return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(t));
+  return undefined;
+}
+export const todayIST = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 function cleanRecord<T extends Record<string, any>>(o: any): T | null {
   if (!o || typeof o !== 'object') return null;
   const out: Record<string, any> = {};
   for (const [k, v] of Object.entries(o)) {
-    if (k === 'date' || k === 'type' || k === 'start' || k === 'end') { if (typeof v === 'string' && v.trim()) out[k] = v.trim(); continue; }
+    if (k === 'date') { const d = normalizeDate(v); if (d) out.date = d; continue; }
+    if (k === 'type' || k === 'start' || k === 'end') { if (typeof v === 'string' && v.trim()) out[k] = v.trim(); continue; }
     if (typeof v === 'boolean') { out[k] = v; continue; }
     const n = num(v); if (n !== undefined) out[k] = n;
   }
+  if (!out.date && out.start) out.date = normalizeDate(out.start);
   return out as T;
 }
 export function parseHealthAutoExport(json: any): AppleData {
-  const root = json?.data || json || {};
+  // Double-encoded JSON (a JSON string containing JSON) from some Shortcut bodies.
+  if (typeof json === 'string') { try { json = JSON.parse(json); } catch { /* fall through */ } }
+  let root = json?.data || json || {};
+  if (typeof root === 'string') { try { root = JSON.parse(root); } catch { root = {}; } }
+  // Shape variants: bare array of days, a single day object, daily as a
+  // date-keyed map — all normalise to {daily:[...]}.
+  if (Array.isArray(root)) root = { daily: root };
+  else if (!Array.isArray(root.daily) && root.daily && typeof root.daily === 'object')
+    root = { ...root, daily: Object.entries(root.daily).map(([date, v]: any) =>
+      v && typeof v === 'object' ? { date, ...v } : { date }) };
+  else if (!Array.isArray(root.daily) && !root.metrics && (root.date || root.steps !== undefined))
+    root = { daily: [root] };
   // Also accept our own aggregate shape {daily,workouts,sleep} (Shortcut-friendly)
   if (Array.isArray(root.daily)) {
     const daily = root.daily.map((d: any) => { const r = cleanRecord<AppleDay>(d); if (!r) return r;
+      // Shortcut posts are always "today" aggregates; if its date string was
+      // unparseable/empty, stamp today (IST) rather than dropping the metric.
+      if (!r.date && Object.keys(r).length > 0) r.date = todayIST();
       // Shortcut Value units are locale-displayed; normalise fractions/litres.
       for (const k of ['spo2', 'bodyFatPct', 'asymmetryPct'])
         if (typeof r[k] === 'number' && (r[k] as number) <= 1) r[k] = Math.round((r[k] as number) * 1000) / 10;
@@ -169,7 +220,7 @@ export function parseHealthAutoExport(json: any): AppleData {
   for (const metric of root.metrics || []) {
     const name = String(metric.name || ''); const units = String(metric.units || '');
     for (const pt of metric.data || []) {
-      const date = dayOf(String(pt.date || '')); if (!date) continue;
+      const date = normalizeDate(pt.date) || ''; if (!date) continue;
       if (name === 'sleep_analysis') {
         const total = pt.totalSleep ?? pt.asleep; if (total) { const mins = total < 24 ? total * 60 : total;
           sleep.push({ date, start: pt.sleepStart, end: pt.sleepEnd, minutes: Math.round(mins),
@@ -194,7 +245,7 @@ export function parseHealthAutoExport(json: any): AppleData {
     }
   }
   const workouts: AppleWorkout[] = (root.workouts || []).map((w: any) => {
-    const start = String(w.start || ''); const date = dayOf(start);
+    const start = String(w.start || ''); const date = normalizeDate(start) || '';
     const distQ = w.distance?.qty; const distU = w.distance?.units || '';
     const minutes = w.duration ? Math.round(w.duration > 1000 ? w.duration / 60 : w.duration) : undefined;
     const distanceKm = distQ ? (distU === 'mi' ? distQ * 1.60934 : distU === 'm' ? distQ / 1000 : distQ) : undefined;
