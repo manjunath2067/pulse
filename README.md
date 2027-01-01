@@ -79,19 +79,25 @@ transparently from sleep, HRV/RHR vs 28-day baseline and training load.
 
 ## How scores work (exact formulas)
 
-All inputs are 7-day averages vs 28-day baselines from Google Health, unless noted.
-The dashboard's "How your scores work" panel shows today's actual inputs per term.
+Scores are **today-first** (owner request 2027-01-01): primary inputs are
+today / last night / latest readings; 28-day baselines and 7-day averages are
+context only. The dashboard's "How your scores work" panel shows today's
+actual inputs per term. Rings are labelled Strain · Today, Recovery · Today,
+Sleep · Last night.
 
-- **Recovery %** = clamp(65
-  + clamp((sleepAvg7h − 7.2) × 14, −22, +18)
-  + clamp((hrvAvg7 / hrvBaseline28 − 1) × 60, −12, +12)
-  + clamp((rhrBaseline28 − rhrAvg7) × 2, −12, +8)
-  − 10 if acute:chronic training-load ratio > 1.4, 5, 99)
-- **Strain %** = clamp(loadPoints + movementPoints, 0, 100), where
-  loadPoints = min(acute:chronic ratio, 1.8) / 1.8 × 68 (45 if training with no
-  chronic baseline, 8 if no training), movementPoints = min(stepsAvg7 / 12000, 1) × 32.
-  Acute = workout minutes last 7 days; chronic = weekly average over 28 days.
-- **Sleep %** = clamp(sleepAvg7h / 8 × 100 − stdev(last 7 nights) × 8, 0, 100).
+- **Recovery today %** = clamp(65
+  + clamp((sleepLastNightH − 7.2) × 14, −25, +18)
+  + clamp((hrvLatest / hrvBaseline28 − 1) × 60, −12, +12)
+  + clamp((rhrBaseline28 − rhrLatest) × 2, −12, +8)
+  − 10 if acute:chronic training-load ratio > 1.4
+  − 5 if yesterday's workout ≥ 90 min, 5, 99)
+- **Strain today %** = clamp(workoutPoints + stepPoints + zonePoints, 0, 100),
+  where workoutPoints = min(todayWorkoutMinutes / 90, 1) × 55,
+  stepPoints = min(stepsToday / 12000, 1) × 30,
+  zonePoints = min(zoneMinutesToday / 60, 1) × 15.
+  Typical-day context (chronic minutes/day, stepsAvg7) is shown alongside.
+- **Sleep last night %** = clamp(sleepLastNightH / 8 × 100
+  − stdev(last 7 nights) × 4, 0, 100). Consistency is a small factor only.
 
 These are transparent estimates, not Bevel's proprietary algorithms and not
 medical advice. Bevel's numbers will differ because its models, baselines and

@@ -118,7 +118,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
   }, [data, apple]);
   const daily = merged.daily;
   const last = daily[daily.length - 1];
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
   const today = daily.find(d => d.date === todayStr) || last;
 
   const stats = useMemo(() => {
@@ -132,27 +132,43 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     const load7 = inDays(7).reduce((s, w) => s + (w.minutes || 0), 0);
     const load28 = inDays(28).reduce((s, w) => s + (w.minutes || 0), 0) / 4;
     const ratio = load28 ? load7 / load28 : undefined;
-    // ---- Score formulas (documented in "How your scores work" + README) ----
-    // Recovery = 65 base
-    //   + sleep term: clamp((sleepAvg7 - 7.2h) * 14, -22, +18)
-    //   + HRV term:   clamp((hrvAvg7/hrvBase28 - 1) * 60, -12, +12)
-    //   + RHR term:   clamp((rhrBase28 - rhrAvg7) * 2, -12, +8)
-    //   - 10 if acute:chronic load ratio > 1.4.  Clamped 5..99.
-    const sleepTerm = sleep ? Math.max(-22, Math.min(18, (sleep - 7.2) * 14)) : 0;
-    const hrvTerm = hrv && hrvBase ? Math.max(-12, Math.min(12, (hrv / hrvBase - 1) * 60)) : 0;
-    const rhrTerm = rhr && rhrBase ? Math.max(-12, Math.min(8, (rhrBase - rhr) * 2)) : 0;
-    const loadPenalty = ratio && ratio > 1.4 ? -10 : 0;
-    const recovery = clamp(65 + sleepTerm + hrvTerm + rhrTerm + loadPenalty, 5, 99);
-    // Strain = load part (min(ratio,1.8)/1.8*68, or 45 if training without baseline, 8 if none)
-    //        + movement part (min(stepsAvg7/12000,1)*32). Clamped 0..100.
+    // ---- TODAY scores (owner request 2027-01-01): primary inputs are today /
+    // last night / latest readings; 28-day baselines only give context.
+    const istToday0 = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const todayDay = daily.find(d => d.date === istToday0) || daily[daily.length - 1];
+    const yesterdayStr = new Date(Date.parse(istToday0) - 864e5).toISOString().slice(0, 10);
+    const latestVal = (k: keyof Day) => [...daily].reverse().find(d => d[k])?.[k] as number | undefined;
+    const rhrLatest = latestVal('restingHr'), hrvLatest = latestVal('hrv');
+    const stepsToday = todayDay?.steps, zoneToday = todayDay?.zoneMinutes;
+    const loadOn = (date: string) => workouts.filter(w => w.date === date).reduce((sum, w) => sum + (w.minutes || 0), 0);
+    const loadToday = loadOn(istToday0), loadYesterday = loadOn(yesterdayStr);
     const steps = avg(last7.map(d => d.steps));
-    const strainLoad = ratio ? Math.min(ratio, 1.8) / 1.8 * 68 : load7 ? 45 : 8;
-    const strainMove = steps ? Math.min(steps / 12000, 1) * 32 : 0;
-    const strain = clamp(strainLoad + strainMove);
-    // Sleep score = sleepAvg7/8h*100 - consistency penalty (stdev of last 7 nights * 8). Clamped 0..100.
+    // Recovery (today) = 65 base
+    //   + last-night sleep term: clamp((sleepLast - 7.2h) * 14, -25, +18)
+    //   + latest HRV vs 28-day baseline: clamp((hrvLatest/hrvBase - 1) * 60, -12, +12)
+    //   + latest resting HR vs baseline: clamp((rhrBase - rhrLatest) * 2, -12, +8)
+    //   - 10 if acute:chronic load ratio > 1.4; -5 if yesterday's workout >= 90 min.
+    //   Clamped 5..99.
+    const sleepTerm = sleepLast ? Math.max(-25, Math.min(18, (sleepLast - 7.2) * 14)) : 0;
+    const hrvTerm = hrvLatest && hrvBase ? Math.max(-12, Math.min(12, (hrvLatest / hrvBase - 1) * 60)) : 0;
+    const rhrTerm = rhrLatest && rhrBase ? Math.max(-12, Math.min(8, (rhrBase - rhrLatest) * 2)) : 0;
+    const loadPenalty = (ratio && ratio > 1.4 ? -10 : 0) + (loadYesterday >= 90 ? -5 : 0);
+    const recovery = clamp(65 + sleepTerm + hrvTerm + rhrTerm + loadPenalty, 5, 99);
+    // Strain (today) = today's workout minutes (min(todayMin/90,1)*55)
+    //   + today's steps (min(stepsToday/12000,1)*30)
+    //   + today's zone minutes (min(zoneToday/60,1)*15). Clamped 0..100.
+    //   Typical-day context: chronic load28/7 min/day, stepsAvg7.
+    const strainWorkout = Math.min(loadToday / 90, 1) * 55;
+    const strainSteps = stepsToday ? Math.min(stepsToday / 12000, 1) * 30 : 0;
+    const strainZone = zoneToday ? Math.min(zoneToday / 60, 1) * 15 : 0;
+    const strainLoad = strainWorkout + strainZone;
+    const strainMove = strainSteps;
+    const strain = clamp(strainWorkout + strainSteps + strainZone);
+    // Sleep (last night) = sleepLast/8h*100 - small consistency penalty
+    //   (stdev of last 7 nights * 4). Clamped 0..100.
     const sleepVals = last7.map(d => d.sleepHours).filter((x): x is number => !!x);
     const sd = sleepVals.length > 1 && sleep ? Math.sqrt(avg(sleepVals.map(v => (v - sleep) ** 2)) || 0) : 0;
-    const sleepScore = sleep ? clamp(sleep / 8 * 100 - sd * 8) : 0;
+    const sleepScore = sleepLast ? clamp(sleepLast / 8 * 100 - sd * 4) : 0;
     const longest = Math.max(0, ...workouts.map(w => w.distanceKm || 0));
     const weight = [...daily].reverse().find(d => d.weightKg)?.weightKg;
     const runs = workouts.filter(w => /run/i.test(w.type) && w.distanceKm);
@@ -184,6 +200,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       prevMonthKm: monthlyRunning[4].km, monthlyGoalKm, monthlyRemainingKm,
       monthlyProjectedKm, kmPerWeekNeeded, daysLeftInMonth,
       sleepTerm, hrvTerm, rhrTerm, loadPenalty, strainLoad, strainMove, sleepSd: sd,
+      rhrLatest, hrvLatest, stepsToday, zoneToday, loadToday, loadYesterday, strainWorkout, strainSteps, strainZone,
       workouts7: inDays(7).length, distance7: inDays(7).reduce((s, w) => s + (w.distanceKm || 0), 0),
       stepsTotal28: sum(base.map(d => d.steps)), distanceTotal28: sum(base.map(d => d.distanceKm)),
       workouts28: inDays(28).length, bestPaceRun,
@@ -197,6 +214,8 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
   const aggregates = useMemo(() => has ? {
     date: last?.date, recovery: stats.recovery, strain: stats.strain, sleepScore: stats.sleepScore,
     sleepHoursAvg7: stats.sleep, sleepHoursLast: stats.sleepLast,
+    stepsToday: stats.stepsToday, loadMinutesToday: stats.loadToday, loadMinutesYesterday: stats.loadYesterday,
+    restingHrLatest: stats.rhrLatest, hrvLatest: stats.hrvLatest, zoneMinutesToday: stats.zoneToday,
     restingHrAvg7: stats.rhr, restingHrBaseline: stats.rhrBase, hrvAvg7: stats.hrv, hrvBaseline: stats.hrvBase,
     spo2Avg7: stats.spo2, stepsAvg7: stats.steps, stepsPrev7: stats.stepsPrev,
     loadMinutes7: stats.load7, loadMinutesChronicWeekly: stats.load28, acuteChronicRatio: stats.ratio,
@@ -244,31 +263,32 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
         <p className="sub">{has ? (stats.recovery >= 80 ? 'Primed for progress — go for quality today.' : stats.recovery >= 60 ? 'Steady. Build smart, keep it controlled.' : 'Recover first today — easy movement and early sleep.') : 'Recovery, strain and sleep scores from Google Health, with AI coaching.'}</p>
       </div>
       <div className="rings">
-        <Ring label="Strain" value={stats.strain} has={has} color="#fb923c" sub={has ? `${fmt(stats.load7)} min this week` : '—'} />
-        <Ring label="Recovery" value={stats.recovery} has={has} color="#34d399" sub={has ? (stats.recovery >= 80 ? 'Go for quality' : stats.recovery >= 60 ? 'Controlled effort' : 'Take it easy') : '—'} />
-        <Ring label="Sleep" value={stats.sleepScore} has={has} color="#818cf8" sub={has ? `${fmt(stats.sleep, 1)} h avg · need 8 h` : '—'} />
+        <Ring label="Strain · Today" value={stats.strain} has={has} color="#fb923c" sub={has ? `${fmt(stats.loadToday)} min workout · ${fmt(stats.stepsToday)} steps today` : '—'} />
+        <Ring label="Recovery · Today" value={stats.recovery} has={has} color="#34d399" sub={has ? (stats.recovery >= 80 ? 'Go for quality' : stats.recovery >= 60 ? 'Controlled effort' : 'Take it easy') : '—'} />
+        <Ring label="Sleep · Last night" value={stats.sleepScore} has={has} color="#818cf8" sub={has ? `${fmt(stats.sleepLast, 1)} h last night · need 8 h` : '—'} />
       </div>
       {has && <details className="howScores">
         <summary>How your scores work — today's inputs</summary>
         <div className="howGrid">
-          <div><h3>Recovery {stats.recovery}%</h3>
+          <div><h3>Recovery today {stats.recovery}%</h3>
             <p>Starts at <b>65</b>, then adjusts:</p>
             <ul>
-              <li>Sleep {signed(stats.sleepTerm)} — 7-day avg {fmt(stats.sleep, 1)} h vs 7.2 h reference × 14 (capped −22…+18)</li>
-              <li>HRV {signed(stats.hrvTerm)} — {fmt(stats.hrv)} ms vs 28-day baseline {fmt(stats.hrvBase)} ms (capped ±12)</li>
-              <li>Resting HR {signed(stats.rhrTerm)} — {fmt(stats.rhr)} bpm vs baseline {fmt(stats.rhrBase)} bpm (capped −12…+8)</li>
-              <li>Load spike {stats.loadPenalty} — acute:chronic {fmt(stats.ratio, 2)} (penalty only above 1.4)</li>
+              <li>Last night's sleep {signed(stats.sleepTerm)} — {fmt(stats.sleepLast, 1)} h vs 7.2 h reference × 14 (capped −25…+18)</li>
+              <li>Latest HRV {signed(stats.hrvTerm)} — {fmt(stats.hrvLatest)} ms vs 28-day baseline {fmt(stats.hrvBase)} ms (capped ±12)</li>
+              <li>Latest resting HR {signed(stats.rhrTerm)} — {fmt(stats.rhrLatest)} bpm vs baseline {fmt(stats.rhrBase)} bpm (capped −12…+8)</li>
+              <li>Recent load {stats.loadPenalty} — acute:chronic {fmt(stats.ratio, 2)} (−10 above 1.4) and yesterday {fmt(stats.loadYesterday)} min workout (−5 if ≥90 min)</li>
             </ul><p className="note">65 {signed(stats.sleepTerm)} {signed(stats.hrvTerm)} {signed(stats.rhrTerm)} {signed(stats.loadPenalty)} = {stats.recovery}%. Clamped 5–99.</p></div>
-          <div><h3>Strain {stats.strain}%</h3>
+          <div><h3>Strain today {stats.strain}%</h3>
             <ul>
-              <li>Training load {fmt(stats.strainLoad, 1)} pts — this week {fmt(stats.load7)} min vs chronic {fmt(stats.load28)} min/week (ratio {fmt(stats.ratio, 2)}; ratio 1.8 = full 68 pts)</li>
-              <li>Daily movement {fmt(stats.strainMove, 1)} pts — steps avg {fmt(stats.steps)}/day (12,000 = full 32 pts)</li>
-            </ul><p className="note">Load + movement = {stats.strain}%. Higher = more effort accumulated this week.</p></div>
-          <div><h3>Sleep {stats.sleepScore}%</h3>
+              <li>Today's workout {fmt(stats.strainWorkout, 1)} pts — {fmt(stats.loadToday)} min today (90 min = full 55 pts; typical day ≈ {fmt(stats.load28 / 7)} min)</li>
+              <li>Today's steps {fmt(stats.strainSteps, 1)} pts — {fmt(stats.stepsToday)} steps (12,000 = full 30 pts; 7-day avg {fmt(stats.steps)})</li>
+              <li>Today's intensity {fmt(stats.strainZone, 1)} pts — {fmt(stats.zoneToday)} zone minutes (60 = full 15 pts)</li>
+            </ul><p className="note">Today only = {stats.strain}%. This week so far: {fmt(stats.load7)} min (acute:chronic {fmt(stats.ratio, 2)}).</p></div>
+          <div><h3>Sleep last night {stats.sleepScore}%</h3>
             <ul>
-              <li>Duration — 7-day avg {fmt(stats.sleep, 1)} h of 8 h need = {stats.sleep ? fmt(stats.sleep / 8 * 100) : '—'} pts</li>
-              <li>Consistency −{fmt(stats.sleepSd * 8, 1)} — night-to-night variation (stdev {fmt(stats.sleepSd, 2)} h × 8)</li>
-            </ul><p className="note">Last night {fmt(stats.sleepLast, 1)} h. Consistent timing protects the score.</p></div>
+              <li>Last night — {fmt(stats.sleepLast, 1)} h of 8 h need = {stats.sleepLast ? fmt(stats.sleepLast / 8 * 100) : '—'} pts (7-day avg {fmt(stats.sleep, 1)} h for context)</li>
+              <li>Consistency −{fmt(stats.sleepSd * 4, 1)} — small factor: night-to-night variation (stdev {fmt(stats.sleepSd, 2)} h × 4)</li>
+            </ul><p className="note">Mainly last night; consistency is only a small adjustment.</p></div>
         </div>
         <p className="note">These are transparent estimates from your Google Health data — not Bevel's proprietary algorithms, and not medical advice. Exact formulas are also in the repo README.</p>
       </details>}
@@ -287,7 +307,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       <p className="coachSummary">Nice work — your {latestWorkout.type} session ({latestWorkout.date}{latestWorkout.start ? `, ${timeOf(latestWorkout.start)}` : ''})
         {latestWorkout.distanceKm ? ` covered ${fmt(latestWorkout.distanceKm, 1)} km` : ''}{latestWorkout.minutes ? ` in ${dur(latestWorkout.minutes)}` : ''}
         {latestWorkout.paceMinPerKm ? ` at ${paceFmt(latestWorkout.paceMinPerKm)}` : ''}.
-        {stats.strain >= 60 ? ` That helped take this week's Strain to ${stats.strain}% — solid effort banked.` : ` Strain is at ${stats.strain}% this week — room to build if Recovery allows.`}</p>
+        {stats.strain >= 60 ? ` That takes today's Strain to ${stats.strain}% — solid effort banked.` : ` Today's Strain is ${stats.strain}% — room to build if Recovery allows.`}</p>
     </section>}
 
     {has && <section className="card coach">
