@@ -152,7 +152,7 @@ function BioTile({ label, value, note, children }: { label: string; value: strin
     {children}</div>;
 }
 
-export default function Dashboard({ configured, signedIn }: { configured: boolean; signedIn: boolean }) {
+export default function Dashboard({ configured, signedIn, buildVersion }: { configured: boolean; signedIn: boolean; buildVersion: string }) {
   const [data, setData] = useState<Data | null>(null);
   const [msg, setMsg] = useState('');
   const [insight, setInsight] = useState<(Insight & { configured?: boolean; note?: string; reason?: string }) | null>(null);
@@ -197,6 +197,63 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     } finally { refreshingRef.current = false; setRefreshing(false); }
   }, [signedIn]);
   useEffect(() => { loadAll(); }, [loadAll]);
+  // Cache-bust (2027-01-01): Chrome iOS kept serving the pre-Milestones page
+  // from a stale tab/BFCache even though the HTML is no-store. Poll
+  // /api/version; when the deployed build differs from this page's build,
+  // clear any service workers/caches and reload ONCE (sessionStorage guard
+  // per version prevents a reload loop). Also re-check on tab return and on
+  // BFCache restore (pageshow persisted).
+  useEffect(() => {
+    if (!buildVersion || buildVersion === 'dev') return;
+    let stopped = false;
+    const cleanupCaches = async () => {
+      try {
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map(r => r.unregister().catch(() => false)));
+        }
+      } catch {}
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map(k => caches.delete(k).catch(() => false)));
+        }
+      } catch {}
+    };
+    cleanupCaches();
+    const check = async () => {
+      if (stopped || document.hidden) return;
+      try {
+        const res = await fetch(`/api/version?t=${Date.now()}`, { cache: 'no-store', credentials: 'same-origin' });
+        if (!res.ok) return;
+        const j = await res.json().catch(() => null);
+        const latest = typeof j?.version === 'string' ? j.version : '';
+        if (!latest || latest === 'dev' || latest === buildVersion) return;
+        const guard = `pulse-reloaded-for-${latest}`;
+        try {
+          if (sessionStorage.getItem(guard)) return; // already tried: no loop
+          sessionStorage.setItem(guard, '1');
+        } catch {}
+        await cleanupCaches();
+        const url = new URL(window.location.href);
+        url.searchParams.set('v', latest);
+        window.location.replace(url.toString());
+      } catch {}
+    };
+    const first = setTimeout(check, 4000);
+    const timer = setInterval(check, 60 * 1000);
+    const onReturn = () => { if (!document.hidden) check(); };
+    const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) check(); };
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('focus', onReturn);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      stopped = true; clearTimeout(first); clearInterval(timer);
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('focus', onReturn);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, [buildVersion]);
   useEffect(() => {
     if (!signedIn) return;
     const REFRESH_MS = 30 * 60 * 1000, STALE_MS = 5 * 60 * 1000;
@@ -810,7 +867,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       </details>;
     })()}
 
-    <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}{apple ? <> · <AppleIcon /> Apple Health copy synced{appleSyncAt ? ' ' + new Date(appleSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}</> : ''}. Google Health auto-refreshes every 30 minutes while this page is open. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Scores are transparent estimates, not medical advice.</p>
+    <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}{apple ? <> · <AppleIcon /> Apple Health copy synced{appleSyncAt ? ' ' + new Date(appleSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}</> : ''}. Google Health auto-refreshes every 30 minutes while this page is open. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Scores are transparent estimates, not medical advice. Build {buildVersion}.</p>
 
     <nav className="bottomNav" aria-label="Sections">
       {nav.map(([id, icon, label]) => <button key={id} className={tab === id ? 'navBtn active' : 'navBtn'} aria-current={tab === id ? 'true' : undefined} onClick={() => go(id)}>
