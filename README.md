@@ -82,6 +82,20 @@ trigger AI calls.
 Bevel-inspired premium UI: dark-first glass cards, Recovery / Strain / Sleep
 score rings, smooth trend sparklines, light-theme toggle. Scores are computed
 transparently from sleep, HRV/RHR vs 28-day baseline and training load.
+Home, Fitness and Biology cards share one premium system: SVG icon-tile
+headers with accent glow + context chips, soft tiles, gauges, mini sparklines
+and progress bars (sleep stage bar, macro donut, hydration glasses, monthly
+running chart, workout rows). Recent workouts shows the latest 5.
+
+## Auto-refresh
+While the dashboard is open and signed in, Google Health + Apple ingest data
+refetch automatically every 30 minutes. Returning to the tab refreshes
+immediately if data is more than 5 minutes stale; a hidden tab never polls.
+The header shows last-updated time and the next-refresh countdown, and manual
+Refresh resets the timer. There is no background polling when the page is
+closed: that would need a server cron with a durably stored Google refresh
+token (Vercel KV) plus a scheduler, and data would still only be as fresh as
+Fitbit/Google sync.
 
 ## How scores work (exact formulas)
 
@@ -162,3 +176,4 @@ localStorage cache; the daily Shortcut re-posts, so data self-heals.
 Health data is never stored on GitHub. Apple + Google data merge in the UI;
 Apple is preferred for food, water, floors and walking metrics (Google
 Health API has no nutrition read scope), workouts deduped across sources.
+

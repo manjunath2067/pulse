@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Insight } from '@/lib/insights';
 import type { AppleData } from '@/lib/appleHealth';
 
@@ -93,6 +93,18 @@ const BIO_ICONS: Record<string, React.ReactNode> = {
   drop: <path d="M12 3.5s6.5 7 6.5 11.4a6.5 6.5 0 0 1-13 0C5.5 10.5 12 3.5 12 3.5Z" />,
   walk: <><circle cx="13.5" cy="4" r="1.9" /><path d="M12.5 7.5 10 11l2.2 2.4.8 4.6M10 11l-2.8 1.6M12.2 13.4l-2.7 2.1-1 4.5M12.5 7.5l2.6 2 2.4.6" /></>,
   glucose: <><path d="M12 3.5s6.5 7 6.5 11.4a6.5 6.5 0 0 1-13 0C5.5 10.5 12 3.5 12 3.5Z" /><path d="M8.8 14.5h2l1-2 1.4 3.4 1-1.4h1.2" /></>,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3 19 19M19 5l-1.7 1.7M6.7 17.3 5 19" /></>,
+  trophy: <><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z" /><path d="M7 5.5H4.5a2.8 2.8 0 0 0 2.9 4M17 5.5h2.5a2.8 2.8 0 0 1-2.9 4M12 14v3.5M8.5 20.5h7M10 17.5h4l.7 3H9.3l.7-3Z" /></>,
+  spark: <><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4L12 3Z" /><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" /></>,
+  chart: <><path d="M4 4v16h16" /><path d="M7.5 16.5 11 12l3 2.5 4.5-6" /><circle cx="18.5" cy="8.5" r="1" /></>,
+  target: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5.2" /><circle cx="12" cy="12" r="1.4" /></>,
+  calendar: <><rect x="3.5" y="5" width="17" height="16" rx="3" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>,
+  steps: <><path d="M8.5 4.5c1.8 0 2.8 1.7 2.8 3.6 0 1.6-.7 2.8-1.9 2.8-1.4 0-2.6-1.5-2.6-3.3 0-1.8.7-3.1 1.7-3.1ZM7.2 13.2c1.7.4 3.3 1.8 3.9 3.4.4 1.2-.2 2.2-1.3 2.3-1.8.2-3.9-1.6-4.3-3.3-.3-1.3.5-2.7 1.7-2.4Z" /><path d="M16.8 10.5c1.6.2 2.5 1.7 2.5 3.4 0 1.5-.7 2.6-1.8 2.6-1.3 0-2.4-1.4-2.4-3.1 0-1.6.7-3 1.7-2.9ZM15.6 18.4c1.5.4 3 1.7 3.5 3.1" /></>,
+  route: <><circle cx="6" cy="18.5" r="2.5" /><circle cx="18" cy="5.5" r="2.5" /><path d="M6 16V9.5A3.5 3.5 0 0 1 9.5 6H15M18 8v6.5A3.5 3.5 0 0 1 14.5 18H9" /></>,
+  flame: <path d="M12 21.5a6.8 6.8 0 0 0 6.8-6.8c0-3.2-1.9-5.4-3.4-7.6C13.9 5 12.8 3.4 12.6 2c-2.9 2-4.4 4.7-4.2 7.3-1-.7-1.7-1.6-2.1-2.8C5.2 8.3 5.2 10 5.2 11.4a6.8 6.8 0 0 0 6.8 10.1Z" />,
+  list: <><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.8" cy="6" r="1.1" /><circle cx="4.8" cy="12" r="1.1" /><circle cx="4.8" cy="18" r="1.1" /></>,
+  activity: <path d="M3 12h4l2.5-6 4 12L16 12h5" />,
+  medal: <><circle cx="12" cy="14.5" r="5.5" /><path d="M8.8 10 6 3.5h4L12 8l2-4.5h4L15.2 10M12 11.8l1 2 2.2.3-1.6 1.6.4 2.2-2-1-2 1 .4-2.2-1.6-1.6 2.2-.3 1-2Z" /></>,
 };
 function BioHead({ icon, title, chip }: { icon: string; title: React.ReactNode; chip?: string }) {
   return <div className="cardHead">
@@ -147,20 +159,61 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
   const [tab, setTab] = useState('home');
   const [apple, setApple] = useState<AppleData | null>(null);
   const [appleSyncAt, setAppleSyncAt] = useState<string | null>(null);
+  // Auto-refresh (owner request 2027-01-01): refetch Google Health + Apple
+  // ingest every 30 minutes while the page is open and visible; on returning
+  // to the tab, refresh immediately if data is >5 minutes stale. No polling
+  // while hidden. Manual Refresh resets the 30-minute timer.
+  const [lastUpdated, setLastUpdated] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const lastUpdatedRef = useRef<number | null>(null);
+  const refreshingRef = useRef(false);
   useEffect(() => { try { const c = localStorage.getItem('pulse-apple'); if (c) setApple(JSON.parse(c)); } catch {} }, []);
-  useEffect(() => { if (signedIn) fetch('/api/ingest/apple-health').then(r => r.json()).then(j => {
-    if (j?.data?.daily?.length) { setApple(j.data); try { localStorage.setItem('pulse-apple', JSON.stringify(j.data)); } catch {}
-      setAppleSyncAt(j.storedAt || new Date().toISOString()); }
-  }).catch(() => {}); }, [signedIn]);
   useEffect(() => { const t = localStorage.getItem('pulse-theme-v2'); if (t === 'light' || t === 'dark') setTheme(t); }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('pulse-theme-v2', theme); }, [theme]);
-  useEffect(() => {
-    if (signedIn) fetch('/api/health').then(async r => {
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) setMsg('Health API error: ' + (j.message || j.error || r.status) + ' — try Sign out, then sign in again.');
-      setData(j);
-    }).catch(() => setMsg('Could not load Google Health data.'));
+  const loadAll = useCallback(async () => {
+    if (!signedIn || refreshingRef.current) return;
+    refreshingRef.current = true; setRefreshing(true);
+    try {
+      const [healthRes, appleRes] = await Promise.allSettled([
+        fetch('/api/health', { cache: 'no-store' }),
+        fetch('/api/ingest/apple-health', { cache: 'no-store' }),
+      ]);
+      if (healthRes.status === 'fulfilled') {
+        const j = await healthRes.value.json().catch(() => ({}));
+        if (!healthRes.value.ok) setMsg('Health API error: ' + (j.message || j.error || healthRes.value.status) + ' — try Sign out, then sign in again.');
+        else setMsg('');
+        setData(j);
+      } else setMsg('Could not load Google Health data.');
+      if (appleRes.status === 'fulfilled' && appleRes.value.ok) {
+        const j = await appleRes.value.json().catch(() => null);
+        if (j?.data?.daily?.length) { setApple(j.data); try { localStorage.setItem('pulse-apple', JSON.stringify(j.data)); } catch {}
+          setAppleSyncAt(j.storedAt || new Date().toISOString()); }
+      }
+      const at = Date.now();
+      lastUpdatedRef.current = at; setLastUpdated(at); setNowTick(at);
+    } finally { refreshingRef.current = false; setRefreshing(false); }
   }, [signedIn]);
+  useEffect(() => { loadAll(); }, [loadAll]);
+  useEffect(() => {
+    if (!signedIn) return;
+    const REFRESH_MS = 30 * 60 * 1000, STALE_MS = 5 * 60 * 1000;
+    const tick = setInterval(() => {
+      setNowTick(Date.now());
+      if (document.hidden) return; // never poll a hidden tab
+      const last = lastUpdatedRef.current;
+      if (last && Date.now() - last >= REFRESH_MS) loadAll();
+    }, 30 * 1000);
+    const onVisible = () => {
+      if (document.hidden) return;
+      setNowTick(Date.now());
+      const last = lastUpdatedRef.current;
+      if (last && Date.now() - last > STALE_MS) loadAll();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => { clearInterval(tick); document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('focus', onVisible); };
+  }, [signedIn, loadAll]);
 
   const merged = useMemo(() => {
     const applePreferred = ['foodKcal','proteinG','carbsG','fatG','fiberG','sugarG','waterMl','floors','walkingSpeedKmh','stepLengthCm','asymmetryPct','basalCalories'];
@@ -332,11 +385,17 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       <div className="brand"><img className="brandMark" src="/icon.svg" alt="" width={26} height={26} />Pulse</div>
       <div className="topActions">
         <button className="chip" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? '☀ Light' : '🌙 Dark'}</button>
-        {signedIn ? <><a className="chip" href="/" aria-label="Refresh data">↻ Refresh</a><a className="chip" href="/api/auth/logout">Sign out</a></>
+        {signedIn ? <><button className="chip" onClick={() => loadAll()} disabled={refreshing} aria-label="Refresh data now">{refreshing ? '↻ Refreshing…' : '↻ Refresh'}</button><a className="chip" href="/api/auth/logout">Sign out</a></>
           : configured ? <a className="btn" href="/api/auth/login">Sign in with Google</a>
             : <span className="badge">Setup required</span>}
       </div>
     </header>
+    {signedIn && <div className="refreshStatus" role="status">
+      <span className={refreshing ? 'liveDot spinning' : 'liveDot'} aria-hidden="true" />
+      {refreshing ? 'Refreshing Google Health…'
+        : lastUpdated ? <>Updated {new Date(lastUpdated).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} · auto-refresh every 30 min · next in {Math.max(1, Math.ceil((lastUpdated + 30 * 60 * 1000 - nowTick) / 60000))} min</>
+        : 'Loading Google Health…'}
+    </div>}
 
     <section className="heroCard">
       <div className="heroText">
@@ -383,19 +442,26 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       {msg && <p className="note"><b>{msg}</b></p>}
     </section>}
 
-    {has && latestWorkout && <section className="card winCard">
-      <div className="label">Latest workout</div>
-      <h2>{stats.strain >= 60 ? 'Another workout win 💥' : 'Workout logged ✓'}</h2>
+    {has && latestWorkout && <section className="card bioCard winCard" style={{ '--accent': '#fb923c' } as React.CSSProperties}>
+      <BioHead icon="trophy" title="Latest workout" chip={`Strain ${stats.strain}% today`} />
+      <h2 className="winTitle">{stats.strain >= 60 ? 'Another workout win 💥' : 'Workout logged ✓'}</h2>
       <p className="coachSummary">Nice work — your {latestWorkout.type} session ({latestWorkout.date}{latestWorkout.start ? `, ${timeOf(latestWorkout.start)}` : ''})
         {latestWorkout.distanceKm ? ` covered ${fmt(latestWorkout.distanceKm, 1)} km` : ''}{latestWorkout.minutes ? ` in ${dur(latestWorkout.minutes)}` : ''}
         {latestWorkout.paceMinPerKm ? ` at ${paceFmt(latestWorkout.paceMinPerKm)}` : ''}.
         {stats.strain >= 60 ? ` That takes today's Strain to ${stats.strain}% — solid effort banked.` : ` Today's Strain is ${stats.strain}% — room to build if Recovery allows.`}</p>
+      <div className="tileGrid tileGrid4">
+        <BioTile label="Distance" value={latestWorkout.distanceKm ? `${fmt(latestWorkout.distanceKm, 1)} km` : '—'} note={latestWorkout.hasGps === false ? 'Indoor / no GPS' : undefined} />
+        <BioTile label="Duration" value={dur(latestWorkout.minutes)} note={latestWorkout.activeZoneMinutes ? `${fmt(latestWorkout.activeZoneMinutes)} active zone min` : undefined} />
+        <BioTile label="Pace" value={paceFmt(latestWorkout.paceMinPerKm)} note={latestWorkout.cadence ? `${fmt(latestWorkout.cadence)} spm cadence` : undefined} />
+        <BioTile label="Avg heart rate" value={latestWorkout.avgHr ? `${fmt(latestWorkout.avgHr)} bpm` : '—'}
+          note={[latestWorkout.calories ? `${fmt(latestWorkout.calories)} kcal` : '', latestWorkout.elevationGainM ? `↑ ${fmt(latestWorkout.elevationGainM)} m` : ''].filter(Boolean).join(' · ') || undefined} />
+      </div>
     </section>}
 
-    {has && <section className="card coach">
-      <div className="coachHead"><span className="aiDot" /><div>
-        <div className="label">{insight?.source === 'ai' ? `AI Coach${insight.model ? ' · ' + insight.model : ''}` : 'Coach insight'}</div>
-        <h2>{aiLoading && !insight ? 'Reading your metrics…' : insight?.headline || 'Your daily brief'}</h2></div></div>
+    {has && <section className="card bioCard coach" style={{ '--accent': '#818cf8' } as React.CSSProperties}>
+      <BioHead icon="spark" title={insight?.source === 'ai' ? `AI Coach${insight.model ? ' · ' + insight.model : ''}` : 'Coach insight'}
+        chip={insight?.source === 'ai' ? 'AI · free model' : aiLoading ? 'Reading…' : 'Rule-based'} />
+      <h2 className="winTitle">{aiLoading && !insight ? 'Reading your metrics…' : insight?.headline || 'Your daily brief'}</h2>
       {insight && <>
         <p className="coachSummary">{insight.summary}</p>
         <ul className="actions">{insight.actions.map((a, i) => <li key={i}>{a}</li>)}</ul>
@@ -406,35 +472,66 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
 
     <h2 className="sectionTitle" id="fitness">Fitness</h2>
     <div className="grid">
-      <section className="card span12"><h2>Today summary{today && today.date !== todayStr ? ` (${today.date}, latest day)` : ''}</h2>
-        <div className="statGrid">
-          <Stat label="Steps" value={fmt(today?.steps)} note={`${fmt(today?.distanceKm, 1)} km`} />
-          <Stat label="Active calories" value={`${fmt(today?.calories)} kcal`} note={today?.totalCalories ? `Total ${fmt(today.totalCalories)} kcal` : undefined} />
-          <Stat label="Floors" value={fmt(today?.floors)} note={today?.elevationGainM ? `Elevation gain ${fmt(today.elevationGainM)} m` : undefined} />
-          <Stat label="Active minutes" value={fmt(today?.activeMinutes)} note={today?.zoneMinutes ? `Zone minutes ${fmt(today.zoneMinutes)}` : undefined} />
-          <Stat label="Heart rate" value={today?.hrAvg ? `${fmt(today.hrAvg)} bpm avg` : '—'} note={today?.hrMin ? `Low ${fmt(today.hrMin)} · Peak ${fmt(today.hrMax)} bpm` : undefined} />
-          <Stat label="Sleep" value={`${fmt(today?.sleepHours, 1)} h`} note={lastSleep ? `${timeOf(lastSleep.start)} → ${timeOf(lastSleep.end)}` : undefined} />
+      <section className="card bioCard span12" style={{ '--accent': '#fbbf24' } as React.CSSProperties}>
+        <BioHead icon="sun" title={`Today summary${today && today.date !== todayStr ? ` (${today.date}, latest day)` : ''}`}
+          chip={today?.steps ? `${fmt(today.steps)} steps` : undefined} />
+        <div className="tileGrid tileGrid3">
+          <BioTile label="Steps" value={fmt(today?.steps)} note={`${fmt(today?.distanceKm, 1)} km · goal 12,000`}>
+            <Gauge value={today?.steps} min={0} max={12000} color="linear-gradient(90deg,#38bdf8,#34d399)" left="0" right="12k" />
+          </BioTile>
+          <BioTile label="Active calories" value={`${fmt(today?.calories)} kcal`} note={today?.totalCalories ? `Total ${fmt(today.totalCalories)} kcal` : 'Active burn today'}>
+            <MiniSpark data={daily} k="calories" color="#fb923c" />
+          </BioTile>
+          <BioTile label="Floors" value={fmt(today?.floors)} note={today?.elevationGainM ? `Elevation gain ${fmt(today.elevationGainM)} m` : 'Flights climbed'}>
+            <MiniSpark data={daily} k="floors" color="#fbbf24" />
+          </BioTile>
+          <BioTile label="Active minutes" value={fmt(today?.activeMinutes)} note={today?.zoneMinutes ? `Zone minutes ${fmt(today.zoneMinutes)}` : 'Movement today'}>
+            <Gauge value={today?.activeMinutes} min={0} max={90} color="linear-gradient(90deg,#fb923c,#fbbf24)" left="0" right="90 min" />
+          </BioTile>
+          <BioTile label="Heart rate" value={today?.hrAvg ? `${fmt(today.hrAvg)} bpm avg` : '—'} note={today?.hrMin ? `Low ${fmt(today.hrMin)} · Peak ${fmt(today.hrMax)} bpm` : 'Daily heart rate'}>
+            <MiniSpark data={daily} k="hrAvg" color="#fb7185" />
+          </BioTile>
+          <BioTile label="Sleep" value={`${fmt(today?.sleepHours, 1)} h`} note={lastSleep ? `${timeOf(lastSleep.start)} → ${timeOf(lastSleep.end)}` : 'Last night'}>
+            <Gauge value={today?.sleepHours} min={0} max={8} color="linear-gradient(90deg,#6366f1,#38bdf8)" left="0" right="8 h need" />
+          </BioTile>
         </div></section>
 
-      <section className="card span12"><div className="label">Training load</div>
-        <div className="big">{fmt(stats.load7)}<span className="unit"> min this week</span></div>
-        <p className="note">Chronic {fmt(stats.load28)} min/week · acute:chronic {fmt(stats.ratio, 2)} (sweet spot 0.8–1.3) · {stats.workouts7} workouts, {fmt(stats.distance7, 1)} km</p>
-        <div className="progress"><i style={{ width: `${Math.min(100, stats.ratio ? stats.ratio / 1.5 * 100 : 0)}%` }} /></div>
-        <p className="note">Zone minutes today: fat burn {fmt(today?.zoneFatBurn)} · cardio {fmt(today?.zoneCardio)} · peak {fmt(today?.zonePeak)}{today?.sedentaryMinutes ? ` · sedentary ${dur(today.sedentaryMinutes)}` : ''}</p></section>
+      <section className="card bioCard span12" style={{ '--accent': '#fb923c' } as React.CSSProperties}>
+        <BioHead icon="chart" title="Training load"
+          chip={stats.ratio === undefined ? undefined : stats.ratio > 1.4 ? 'High — ease off' : stats.ratio >= 0.8 ? 'Sweet spot ✓' : 'Building base'} />
+        <div className="bigRow">
+          <div className="big">{fmt(stats.load7)}<span className="unit">min this week</span></div>
+          <span className="bioChip soft">Acute:chronic {fmt(stats.ratio, 2)}</span>
+        </div>
+        <p className="note bioContext">Chronic {fmt(stats.load28)} min/week · sweet spot 0.8–1.3 · {stats.workouts7} workouts, {fmt(stats.distance7, 1)} km this week. {stats.ratio && stats.ratio > 1.4 ? 'Load is spiking — recovery first to stay injury-free.' : 'Load is progressing at a sustainable rate.'}</p>
+        <Gauge value={stats.ratio} min={0} max={1.5} color="linear-gradient(90deg,#38bdf8,#34d399 55%,#fb923c)" left="0 · detraining" right="1.5 · spike risk" />
+        <div className="tileGrid tileGrid4">
+          <BioTile label="Fat burn zone" value={`${fmt(today?.zoneFatBurn)} min`} note="Today" />
+          <BioTile label="Cardio zone" value={`${fmt(today?.zoneCardio)} min`} note="Today" />
+          <BioTile label="Peak zone" value={`${fmt(today?.zonePeak)} min`} note="Today" />
+          <BioTile label="Sedentary" value={today?.sedentaryMinutes ? dur(today.sedentaryMinutes) : '—'} note="Sitting time today" />
+        </div></section>
 
-      <section className="card span6"><div className="label">Half marathon · single run by Jun 2027</div>
-        <div className="big">{fmt(stats.longestRun, 1)}<span className="unit"> / 21.1 km longest single run</span></div>
+      <section className="card bioCard span6" style={{ '--accent': '#34d399' } as React.CSSProperties}>
+        <BioHead icon="target" title="Half marathon · single run by Jun 2027"
+          chip={has ? `${Math.min(100, Math.round(stats.longestRun / 21.1 * 100))}% there` : undefined} />
+        <div className="big">{fmt(stats.longestRun, 1)}<span className="unit">/ 21.1 km longest single run</span></div>
         <div className="progress green"><i style={{ width: `${Math.min(100, stats.longestRun / 21.1 * 100)}%` }} /></div>
-        <p className="note">{has ? (stats.longestRun >= 21.1
+        <p className="note bioContext">{has ? (stats.longestRun >= 21.1
           ? 'Goal achieved — a single 21.1 km run is in the bank. 🎉'
           : `${fmt(Math.max(0, 21.1 - stats.longestRun), 1)} km to go on the long run. One continuous run, not cumulative — build it by ≤10% per week.`)
-          : 'Your longest single run will appear here.'}
-          {stats.bestPaceRun ? ` Best pace (≥4 km): ${paceFmt(stats.bestPaceRun.paceMinPerKm)} on ${stats.bestPaceRun.date}.` : ''}</p></section>
+          : 'Your longest single run will appear here.'}</p>
+        <div className="tileGrid">
+          <BioTile label="Remaining" value={`${fmt(Math.max(0, 21.1 - stats.longestRun), 1)} km`} note="On the long run" />
+          <BioTile label="Best pace ≥4 km" value={paceFmt(stats.bestPaceRun?.paceMinPerKm)} note={stats.bestPaceRun?.date || '—'} />
+        </div></section>
 
-      <section className="card span6"><div className="label">Monthly running · 90 km goal</div>
-        <div className="big">{fmt(stats.thisMonthKm, 1)}<span className="unit"> / 90 km this month</span></div>
+      <section className="card bioCard span6" style={{ '--accent': '#38bdf8' } as React.CSSProperties}>
+        <BioHead icon="calendar" title="Monthly running · 90 km goal"
+          chip={has ? `${stats.runsThisMonth} runs` : undefined} />
+        <div className="big">{fmt(stats.thisMonthKm, 1)}<span className="unit">/ 90 km this month</span></div>
         <div className="progress green"><i style={{ width: `${Math.min(100, stats.thisMonthKm / 90 * 100)}%` }} /></div>
-        <p className="note">{has ? (stats.monthlyRemainingKm <= 0
+        <p className="note bioContext">{has ? (stats.monthlyRemainingKm <= 0
           ? `Goal smashed — ${stats.runsThisMonth} runs this month. 🎉`
           : `${fmt(stats.monthlyRemainingKm, 1)} km to go in ${stats.daysLeftInMonth} days (~${fmt(stats.kmPerWeekNeeded, 1)} km/week) · ${stats.runsThisMonth} runs so far.`)
           : 'Running distance this month will appear here.'}
@@ -454,37 +551,54 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
         </div>
         <p className="note">Dashed line = 90 km goal · run workouts only, calendar months (IST).</p></section>
 
-      <section className="card span4"><div className="label">Steps · 7-day avg</div><div className="big">{fmt(stats.steps)}</div>
-        <p className="note">{stats.steps && stats.stepsPrev ? `${stats.steps >= stats.stepsPrev ? '▲' : '▼'} vs previous week (${fmt(stats.stepsPrev)})` : 'Daily movement'}</p>
+      <section className="card bioCard span4" style={{ '--accent': '#38bdf8' } as React.CSSProperties}>
+        <BioHead icon="steps" title="Steps · 7-day avg"
+          chip={stats.steps && stats.stepsPrev ? `${stats.steps >= stats.stepsPrev ? '▲' : '▼'} vs last week` : undefined} />
+        <div className="big">{fmt(stats.steps)}</div>
+        <p className="note bioContext">{stats.steps && stats.stepsPrev ? `${stats.steps >= stats.stepsPrev ? 'Up' : 'Down'} from previous week (${fmt(stats.stepsPrev)}).` : 'Daily movement'}</p>
         <Spark data={daily} k="steps" color="#38bdf8" /></section>
 
-      <section className="card span4"><div className="label">Distance · 7-day avg</div>
-        <div className="big">{fmt(avg(daily.slice(-7).map(d => d.distanceKm)), 1)}<span className="unit"> km/day</span></div>
-        <p className="note">28-day total {fmt(stats.distanceTotal28, 1)} km · {fmt(stats.stepsTotal28)} steps</p>
+      <section className="card bioCard span4" style={{ '--accent': '#34d399' } as React.CSSProperties}>
+        <BioHead icon="route" title="Distance · 7-day avg" chip={`28d ${fmt(stats.distanceTotal28, 1)} km`} />
+        <div className="big">{fmt(avg(daily.slice(-7).map(d => d.distanceKm)), 1)}<span className="unit">km/day</span></div>
+        <p className="note bioContext">28-day total {fmt(stats.distanceTotal28, 1)} km · {fmt(stats.stepsTotal28)} steps</p>
         <Spark data={daily} k="distanceKm" color="#34d399" /></section>
 
-      <section className="card span4"><div className="label">Calories · today</div>
-        <div className="big">{fmt(today?.totalCalories || today?.calories)}<span className="unit"> kcal{today?.totalCalories ? ' total' : ' active'}</span></div>
-        <p className="note">{today?.totalCalories ? `Active ${fmt(today.calories)} kcal of total.` : 'Total calories appear when Google Health provides them.'}</p>
+      <section className="card bioCard span4" style={{ '--accent': '#fb923c' } as React.CSSProperties}>
+        <BioHead icon="flame" title="Calories · today" chip={today?.totalCalories ? 'Total burn' : 'Active burn'} />
+        <div className="big">{fmt(today?.totalCalories || today?.calories)}<span className="unit">kcal{today?.totalCalories ? ' total' : ' active'}</span></div>
+        <p className="note bioContext">{today?.totalCalories ? `Active ${fmt(today.calories)} kcal of total.` : 'Total calories appear when Google Health provides them.'}</p>
         <Spark data={daily} k="calories" color="#fb923c" /></section>
 
-      <section className="card span12"><h2>Recent workouts</h2>
-        {merged.workouts.length ? <div className="tableWrap"><table><thead><tr><th>Date</th><th>Type</th><th>Duration</th><th>Distance</th><th>Pace</th><th>Avg HR</th><th>Calories</th><th>Elev.</th><th>Details</th></tr></thead>
-          <tbody>{[...merged.workouts].slice(-5).reverse().map((w, i) => <tr key={i}><td>{w.date}{w.start ? ` ${timeOf(w.start)}` : ''}</td><td>{w.type}{w.hasGps === false ? ' (indoor/no GPS)' : ''}</td>
-            <td>{dur(w.minutes)}</td><td>{w.distanceKm ? `${fmt(w.distanceKm, 1)} km` : '—'}</td><td>{paceFmt(w.paceMinPerKm)}</td>
-            <td>{w.avgHr ? `${fmt(w.avgHr)} bpm` : '—'}</td><td>{fmt(w.calories)}</td><td>{w.elevationGainM ? `${fmt(w.elevationGainM)} m` : '—'}</td>
-            <td>{[w.steps ? `${fmt(w.steps)} steps` : '', w.activeZoneMinutes ? `${fmt(w.activeZoneMinutes)} AZM` : '', w.cadence ? `${fmt(w.cadence)} spm` : '', w.strideLengthM ? `stride ${fmt(w.strideLengthM, 2)} m` : ''].filter(Boolean).join(' · ') || '—'}</td></tr>)}</tbody></table></div>
-          : <p className="note">No workouts loaded yet.</p>}</section>
+      <section className="card bioCard span12" style={{ '--accent': '#818cf8' } as React.CSSProperties}>
+        <BioHead icon="list" title="Recent workouts" chip={merged.workouts.length ? 'Latest 5' : undefined} />
+        {merged.workouts.length ? <div className="workoutList">
+          {[...merged.workouts].slice(-5).reverse().map((w, i) => <div className="workoutRow" key={i}>
+            <span className="bioIcon workoutIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{BIO_ICONS[/run/i.test(w.type) ? 'activity' : 'chart']}</svg></span>
+            <div className="workoutMain">
+              <div className="workoutTop"><b>{w.type}{w.hasGps === false ? ' · indoor' : ''}</b><span>{w.date}{w.start ? ` · ${timeOf(w.start)}` : ''}</span></div>
+              <div className="workoutStats">
+                {[w.distanceKm ? `${fmt(w.distanceKm, 1)} km` : '', dur(w.minutes) !== '—' ? dur(w.minutes) : '',
+                  w.paceMinPerKm ? paceFmt(w.paceMinPerKm) : '', w.avgHr ? `${fmt(w.avgHr)} bpm avg` : '',
+                  w.calories ? `${fmt(w.calories)} kcal` : '', w.elevationGainM ? `↑ ${fmt(w.elevationGainM)} m` : '',
+                  w.steps ? `${fmt(w.steps)} steps` : '', w.activeZoneMinutes ? `${fmt(w.activeZoneMinutes)} AZM` : '',
+                  w.cadence ? `${fmt(w.cadence)} spm` : '', w.strideLengthM ? `stride ${fmt(w.strideLengthM, 2)} m` : '']
+                  .filter(Boolean).map((t, j) => <span className="bioChip soft" key={j}>{t}</span>)}
+              </div>
+            </div>
+          </div>)}
+        </div> : <p className="note">No workouts loaded yet.</p>}</section>
 
-      <section className="card span12"><h2>Records &amp; totals (loaded window)</h2>
-        <div className="statGrid">
-          <Stat label="Longest single run" value={`${fmt(stats.longestRun, 1)} km`} note="Goal: 21.1 km by Jun 2027" />
-          <Stat label="Running this month" value={`${fmt(stats.thisMonthKm, 1)} / 90 km`} note={`${stats.runsThisMonth} runs`} />
-          <Stat label="Best pace ≥4 km" value={paceFmt(stats.bestPaceRun?.paceMinPerKm)} note={stats.bestPaceRun?.date} />
-          <Stat label="Most steps in a day" value={fmt(stats.maxStepsDay?.steps)} note={stats.maxStepsDay?.date} />
-          <Stat label="Workouts · 28 days" value={fmt(stats.workouts28)} note={`${fmt(stats.distanceTotal28, 1)} km total distance`} />
-          <Stat label="Steps · 28 days" value={fmt(stats.stepsTotal28)} />
-          <Stat label="Training · this week" value={`${fmt(stats.load7)} min`} note={`${stats.workouts7} workouts · ${fmt(stats.distance7, 1)} km`} />
+      <section className="card bioCard span12" style={{ '--accent': '#fbbf24' } as React.CSSProperties}>
+        <BioHead icon="medal" title="Records &amp; totals (loaded window)" chip={has ? `${fmt(stats.workouts28)} workouts · 28d` : undefined} />
+        <div className="tileGrid tileGrid3">
+          <BioTile label="Longest single run" value={`${fmt(stats.longestRun, 1)} km`} note="Goal: 21.1 km by Jun 2027" />
+          <BioTile label="Running this month" value={`${fmt(stats.thisMonthKm, 1)} / 90 km`} note={`${stats.runsThisMonth} runs`} />
+          <BioTile label="Best pace ≥4 km" value={paceFmt(stats.bestPaceRun?.paceMinPerKm)} note={stats.bestPaceRun?.date || '—'} />
+          <BioTile label="Most steps in a day" value={fmt(stats.maxStepsDay?.steps)} note={stats.maxStepsDay?.date || '—'} />
+          <BioTile label="Workouts · 28 days" value={fmt(stats.workouts28)} note={`${fmt(stats.distanceTotal28, 1)} km total distance`} />
+          <BioTile label="Steps · 28 days" value={fmt(stats.stepsTotal28)} note="All movement" />
+          <BioTile label="Training · this week" value={`${fmt(stats.load7)} min`} note={`${stats.workouts7} workouts · ${fmt(stats.distance7, 1)} km`} />
         </div></section>
     </div>
 
@@ -669,7 +783,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       </details>;
     })()}
 
-    <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}{apple ? <> · <AppleIcon /> Apple Health synced{appleSyncAt ? ' ' + new Date(appleSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}</> : ''}. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Scores are transparent estimates, not medical advice.</p>
+    <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}{apple ? <> · <AppleIcon /> Apple Health synced{appleSyncAt ? ' ' + new Date(appleSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}</> : ''}. Google Health auto-refreshes every 30 minutes while this page is open. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Scores are transparent estimates, not medical advice.</p>
 
     <nav className="bottomNav" aria-label="Sections">
       {nav.map(([id, icon, label]) => <button key={id} className={tab === id ? 'navBtn active' : 'navBtn'} aria-current={tab === id ? 'true' : undefined} onClick={() => go(id)}>

@@ -359,3 +359,32 @@ html[data-theme="light"] .delta.bad{color:#b45309}
   .donutWrap{margin:0 auto}
   .stageItem b{font-size:12.5px}
 }
+
+/* --- 2027-01-01 Fitness/Home premium style (like Biology) + auto-refresh --- */
+.refreshStatus{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:12.5px;font-weight:600;
+  margin:-6px 2px 14px;flex-wrap:wrap}
+.liveDot{width:8px;height:8px;border-radius:50%;background:#10b981;flex:none;box-shadow:0 0 0 3px rgba(16,185,129,.18)}
+.liveDot.spinning{animation:pulseDot 1s ease-in-out infinite}
+@keyframes pulseDot{50%{opacity:.35;transform:scale(.8)}}
+.chip:disabled{opacity:.65;cursor:wait}
+.winTitle{margin-top:12px}
+.coach .actions li{border-left:3px solid color-mix(in srgb,var(--accent) 65%,transparent)}
+@media(min-width:701px){
+  .tileGrid3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tileGrid4{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.workoutList{display:grid;gap:10px;margin-top:14px}
+.workoutRow{display:flex;gap:12px;align-items:flex-start;background:var(--tile);border:1px solid var(--tile-line);
+  border-radius:16px;padding:13px 14px;min-width:0}
+.workoutIcon{width:36px;height:36px}
+.workoutMain{flex:1;min-width:0}
+.workoutTop{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+.workoutTop b{font-size:15px}
+.workoutTop span{color:var(--faint);font-size:12.5px;font-weight:600;white-space:nowrap}
+.workoutStats{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.workoutStats .bioChip{font-size:11px;padding:4px 8px}
+@media(max-width:380px){
+  .workoutRow{padding:12px;gap:10px}
+  .workoutTop span{white-space:normal}
+  .refreshStatus{font-size:12px}
+}
