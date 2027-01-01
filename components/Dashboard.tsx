@@ -2,13 +2,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import JSZip from 'jszip';
 import type { Insight } from '@/lib/insights';
+import { parseAppleExportXml, parseHealthAutoExport, type AppleData } from '@/lib/appleHealth';
 
 type Day = { date: string; steps?: number; distanceKm?: number; calories?: number; totalCalories?: number; floors?: number;
   restingHr?: number; hrv?: number; nonRemHr?: number; spo2?: number; spo2Low?: number; weightKg?: number; bodyFatPct?: number;
   sleepHours?: number; hrAvg?: number; hrMin?: number; hrMax?: number; activeMinutes?: number; zoneMinutes?: number;
   zoneFatBurn?: number; zoneCardio?: number; zonePeak?: number; foodKcal?: number; proteinG?: number; carbsG?: number;
   fatG?: number; fiberG?: number; sugarG?: number; waterMl?: number; elevationGainM?: number; sedentaryMinutes?: number;
-  respiratoryRate?: number; skinTempC?: number; skinTempBaselineC?: number; vo2Max?: number; bloodGlucose?: number };
+  respiratoryRate?: number; skinTempC?: number; skinTempBaselineC?: number; vo2Max?: number; bloodGlucose?: number;
+  basalCalories?: number; walkingSpeedKmh?: number; stepLengthCm?: number; asymmetryPct?: number };
 type SleepRec = { date: string; start?: string; end?: string; minutes?: number; minutesAwake?: number;
   minutesToFallAsleep?: number; efficiency?: number; awakenings?: number; deepMin?: number; remMin?: number; lightMin?: number };
 type Workout = { date: string; start?: string; type: string; minutes?: number; distanceKm?: number; calories?: number;
@@ -68,6 +70,13 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
   const [aiLoading, setAiLoading] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [tab, setTab] = useState('home');
+  const [apple, setApple] = useState<AppleData | null>(null);
+  const [appleMsg, setAppleMsg] = useState('');
+  useEffect(() => { try { const c = localStorage.getItem('pulse-apple'); if (c) setApple(JSON.parse(c)); } catch {} }, []);
+  useEffect(() => { if (signedIn) fetch('/api/ingest/apple-health').then(r => r.json()).then(j => {
+    if (j?.data?.daily?.length) { setApple(j.data); try { localStorage.setItem('pulse-apple', JSON.stringify(j.data)); } catch {}
+      setAppleMsg(`Apple Health synced automatically · last ${new Date(j.storedAt).toLocaleString('en-IN')} · storage: ${j.persistence === 'kv' ? 'durable (KV)' : 'server memory + this browser cache'}`); }
+  }).catch(() => {}); }, [signedIn]);
   useEffect(() => { const t = localStorage.getItem('pulse-theme'); if (t === 'light' || t === 'dark') setTheme(t); }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('pulse-theme', theme); }, [theme]);
   useEffect(() => {
@@ -78,7 +87,27 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     }).catch(() => setMsg('Could not load Google Health data.'));
   }, [signedIn]);
 
-  const daily = data?.daily || [];
+  const merged = useMemo(() => {
+    const applePreferred = ['foodKcal','proteinG','carbsG','fatG','fiberG','sugarG','waterMl','floors','walkingSpeedKmh','stepLengthCm','asymmetryPct','basalCalories'];
+    const byDate = new Map<string, Day>();
+    (apple?.daily || []).forEach(d => byDate.set(d.date, { ...(d as Day) }));
+    (data?.daily || []).forEach(d => { const cur = byDate.get(d.date) || { date: d.date };
+      Object.entries(d).forEach(([k, v]) => { if (v !== undefined && (cur[k as keyof Day] === undefined || !applePreferred.includes(k))) (cur as any)[k] = v; });
+      byDate.set(d.date, cur); });
+    const daily = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+    const wKey = (w: Workout) => `${w.date}|${Math.round(w.minutes || 0)}|${Math.round((w.distanceKm || 0) * 2) / 2}`;
+    const wMap = new Map<string, Workout>();
+    (apple?.workouts || []).forEach(w => wMap.set(wKey(w as Workout), w as Workout));
+    (data?.workouts || []).forEach(w => { const k = wKey(w); const ex = wMap.get(k);
+      wMap.set(k, ex ? { ...ex, ...Object.fromEntries(Object.entries(w).filter(([, v]) => v !== undefined)) } : w); });
+    const workouts = [...wMap.values()].sort((a, b) => String(a.start || a.date).localeCompare(String(b.start || b.date)));
+    const sMap = new Map<string, SleepRec>();
+    (apple?.sleep || []).forEach(x => sMap.set(x.date, x as SleepRec));
+    (data?.sleep || []).forEach(x => sMap.set(x.date, { ...(sMap.get(x.date) || {}), ...x }));
+    const sleep = [...sMap.values()].sort((a, b) => a.date.localeCompare(b.date));
+    return { daily, workouts, sleep, heightCm: data?.heightCm || apple?.heightCm };
+  }, [data, apple]);
+  const daily = merged.daily;
   const last = daily[daily.length - 1];
   const todayStr = new Date().toISOString().slice(0, 10);
   const today = daily.find(d => d.date === todayStr) || last;
@@ -89,7 +118,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     const sleepLast = [...daily].reverse().find(d => d.sleepHours)?.sleepHours;
     const rhr = avg(last7.map(d => d.restingHr)), rhrBase = avg(base.map(d => d.restingHr));
     const hrv = avg(last7.map(d => d.hrv)), hrvBase = avg(base.map(d => d.hrv));
-    const workouts = data?.workouts || [];
+    const workouts = merged.workouts;
     const inDays = (n: number) => workouts.filter(w => Date.now() - Date.parse(w.date) < n * 864e5);
     const load7 = inDays(7).reduce((s, w) => s + (w.minutes || 0), 0);
     const load28 = inDays(28).reduce((s, w) => s + (w.minutes || 0), 0) / 4;
@@ -129,11 +158,11 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       workouts28: inDays(28).length, bestPaceRun,
       maxStepsDay: daily.reduce((m, d) => (d.steps || 0) > (m?.steps || 0) ? d : m, undefined as Day | undefined),
     };
-  }, [data, daily]);
+  }, [merged, daily]);
 
   const has = daily.length > 0;
-  const lastSleep = data?.sleep?.[data.sleep.length - 1];
-  const latestWorkout = data?.workouts?.[data.workouts.length - 1];
+  const lastSleep = merged.sleep[merged.sleep.length - 1];
+  const latestWorkout = merged.workouts[merged.workouts.length - 1];
   const aggregates = useMemo(() => has ? {
     date: last?.date, recovery: stats.recovery, strain: stats.strain, sleepScore: stats.sleepScore,
     sleepHoursAvg7: stats.sleep, sleepHoursLast: stats.sleepLast,
@@ -181,10 +210,28 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     } catch { setMsg('That ZIP could not be read.'); }
   }
 
+  async function importApple(file: File) {
+    setAppleMsg('Reading Apple Health file in your browser…');
+    try {
+      let parsed: AppleData;
+      if (/\.zip$/i.test(file.name)) {
+        const zip = await JSZip.loadAsync(file);
+        const entry = Object.values(zip.files).find(f => /export\.xml$/i.test(f.name)) ||
+          Object.values(zip.files).find(f => /\.json$/i.test(f.name));
+        if (!entry) { setAppleMsg('No export.xml found in that ZIP. Use Health app → profile → Export All Health Data.'); return; }
+        const text = await entry.async('text');
+        parsed = /\.json$/i.test(entry.name) ? parseHealthAutoExport(JSON.parse(text)) : parseAppleExportXml(text);
+      } else if (/\.json$/i.test(file.name)) parsed = parseHealthAutoExport(JSON.parse(await file.text()));
+      else parsed = parseAppleExportXml(await file.text());
+      if (!parsed.daily.length) { setAppleMsg('No recognisable Apple Health records found.'); return; }
+      setApple(parsed); try { localStorage.setItem('pulse-apple', JSON.stringify(parsed)); } catch {}
+      setAppleMsg(`Apple Health backfill imported: ${parsed.daily.length} days, ${parsed.workouts.length} workouts, ${parsed.sleep.length} sleep nights. Stored only in this browser.`);
+    } catch { setAppleMsg('That file could not be read. Large exports can take a minute — try again.'); }
+  }
   const now = new Date();
   const greeting = now.getHours() < 12 ? 'Good morning' : now.getHours() < 17 ? 'Good afternoon' : 'Good evening';
   const todayLabel = now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
-  const bmi = stats.weight && data?.heightCm ? stats.weight / ((data.heightCm / 100) ** 2) : undefined;
+  const bmi = stats.weight && merged.heightCm ? stats.weight / (((merged.heightCm || 0) / 100) ** 2) : undefined;
   const signed = (v: number) => `${v >= 0 ? '+' : ''}${fmt(v, 1)}`;
   const nav = [['home', '⌂', 'Home'], ['fitness', '🏃', 'Fitness'], ['biology', '♥', 'Biology'], ['journal', '✎', 'Journal']] as const;
   const go = (id: string) => { setTab(id); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
@@ -304,8 +351,8 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
         <Spark data={daily} k="calories" color="#fb923c" /></section>
 
       <section className="card span12"><h2>Recent workouts</h2>
-        {data?.workouts?.length ? <div className="tableWrap"><table><thead><tr><th>Date</th><th>Type</th><th>Duration</th><th>Distance</th><th>Pace</th><th>Avg HR</th><th>Calories</th><th>Elev.</th><th>Details</th></tr></thead>
-          <tbody>{[...data.workouts].slice(-12).reverse().map((w, i) => <tr key={i}><td>{w.date}{w.start ? ` ${timeOf(w.start)}` : ''}</td><td>{w.type}{w.hasGps === false ? ' (indoor/no GPS)' : ''}</td>
+        {merged.workouts.length ? <div className="tableWrap"><table><thead><tr><th>Date</th><th>Type</th><th>Duration</th><th>Distance</th><th>Pace</th><th>Avg HR</th><th>Calories</th><th>Elev.</th><th>Details</th></tr></thead>
+          <tbody>{[...merged.workouts].slice(-12).reverse().map((w, i) => <tr key={i}><td>{w.date}{w.start ? ` ${timeOf(w.start)}` : ''}</td><td>{w.type}{w.hasGps === false ? ' (indoor/no GPS)' : ''}</td>
             <td>{dur(w.minutes)}</td><td>{w.distanceKm ? `${fmt(w.distanceKm, 1)} km` : '—'}</td><td>{paceFmt(w.paceMinPerKm)}</td>
             <td>{w.avgHr ? `${fmt(w.avgHr)} bpm` : '—'}</td><td>{fmt(w.calories)}</td><td>{w.elevationGainM ? `${fmt(w.elevationGainM)} m` : '—'}</td>
             <td>{[w.steps ? `${fmt(w.steps)} steps` : '', w.activeZoneMinutes ? `${fmt(w.activeZoneMinutes)} AZM` : '', w.cadence ? `${fmt(w.cadence)} spm` : '', w.strideLengthM ? `stride ${fmt(w.strideLengthM, 2)} m` : ''].filter(Boolean).join(' · ') || '—'}</td></tr>)}</tbody></table></div>
@@ -352,7 +399,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
         <div className="big">{fmt(stats.weight, 1)}<span className="unit"> kg</span></div>
         <div className="progress green"><i style={{ width: `${stats.weight ? Math.max(0, Math.min(100, (95 - stats.weight) / 15 * 100)) : 0}%` }} /></div>
         <p className="note">{stats.weight ? `${fmt(Math.max(0, stats.weight - 80), 1)} kg to target.` : 'No weight records yet — log weight in Google Health/Fitbit.'}
-          {bmi ? ` BMI ${fmt(bmi, 1)} (height ${fmt(data?.heightCm)} cm).` : ''}{today?.bodyFatPct ? ` Body fat ${fmt(today.bodyFatPct, 1)}%.` : ''}</p>
+          {bmi ? ` BMI ${fmt(bmi, 1)} (height ${fmt(merged.heightCm)} cm).` : ''}{today?.bodyFatPct ? ` Body fat ${fmt(today.bodyFatPct, 1)}%.` : ''}</p>
         <Spark data={daily} k="weightKg" color="#fb923c" /></section>
 
       <section className="card span4"><div className="label">Nutrition · today</div>
@@ -360,7 +407,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
           <div className="big">{fmt(today.foodKcal)}<span className="unit"> kcal</span></div>
           <p className="note">Protein {fmt(today.proteinG)} g · Carbs {fmt(today.carbsG)} g · Fat {fmt(today.fatG)} g
             {today.fiberG ? ` · Fiber ${fmt(today.fiberG)} g` : ''}{today.sugarG ? ` · Sugar ${fmt(today.sugarG)} g` : ''}</p>
-        </> : <><div className="big">—</div><p className="note">No food log returned. Google Health API currently offers no nutrition read scope, so this fills only if Google returns it — see diagnostics.</p></>}
+        </> : <><div className="big">—</div><p className="note">No food log yet. Connect Apple Health below (automatic Shortcut sync) — food/water come from Apple, since Google Health API has no nutrition read scope.</p></>}
         <Spark data={daily} k="foodKcal" color="#fbbf24" /></section>
 
       <section className="card span4"><div className="label">Hydration · today</div>
@@ -368,8 +415,15 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
           <div className="big">{fmt(today.waterMl / 1000, 1)}<span className="unit"> L</span></div>
           <div className="progress green"><i style={{ width: `${Math.min(100, today.waterMl / 3000 * 100)}%` }} /></div>
           <p className="note">of ~3 L daily guide</p>
-        </> : <><div className="big">—</div><p className="note">No water log returned yet (same nutrition-scope limit as food).</p></>}
+        </> : <><div className="big">—</div><p className="note">No water log yet — Apple Health sync below fills this.</p></>}
         <Spark data={daily} k="waterMl" color="#38bdf8" /></section>
+
+      {(today?.walkingSpeedKmh || today?.stepLengthCm || today?.asymmetryPct) ? <section className="card span4"><div className="label">Walking metrics · Apple Health</div>
+        <div className="statGrid small">
+          <Stat label="Walking speed" value={today?.walkingSpeedKmh ? `${fmt(today.walkingSpeedKmh, 1)} km/h` : '—'} />
+          <Stat label="Step length" value={today?.stepLengthCm ? `${fmt(today.stepLengthCm, 1)} cm` : '—'} />
+          <Stat label="Asymmetry" value={today?.asymmetryPct ? `${fmt(today.asymmetryPct, 1)}%` : '—'} />
+        </div><Spark data={daily} k="walkingSpeedKmh" color="#34d399" /></section> : null}
 
       {today?.bloodGlucose ? <section className="card span4"><div className="label">Blood glucose · latest</div>
         <div className="big">{fmt(today.bloodGlucose)}<span className="unit"> mg/dL</span></div>
@@ -378,6 +432,28 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
 
     <h2 className="sectionTitle" id="journal">Journal</h2>
     <div className="grid">
+      <section className="card span12"><h2>🍎 Connect Apple Health — automatic daily sync</h2>
+        <p className="note"><b>Recommended (set once, runs daily by itself):</b> an iOS Shortcut + Personal Automation posts your Apple Health aggregates to Pulse every morning. No manual export. Apple has no web API, so this is the automatic path.</p>
+        {appleMsg && <p className="note"><b>{appleMsg}</b></p>}
+        {apple && <p className="note">Apple data present: {apple.daily.length} days · {apple.workouts.length} workouts · via {apple.via} · imported {new Date(apple.importedAt).toLocaleString('en-IN')}. Merged with Google Health (Apple preferred for food, water, floors, walking metrics).</p>}
+        <details className="howScores"><summary>Setup: Shortcut + automation (one-time, ~5 minutes)</summary>
+          <ol className="setupSteps">
+            <li>In Vercel → pulse-voij → Settings → Environment Variables add <code>INGEST_TOKEN</code> = a long random string you invent (Production), then redeploy. Keep it private — it goes only in your Shortcut.</li>
+            <li>iPhone → <b>Shortcuts</b> app → <b>+</b> → name it <b>Pulse Sync</b>.</li>
+            <li>Add action <b>Find Health Samples</b>: Type = <b>Step Count</b>, Start Date = <b>Today</b>. Then <b>Calculate Statistics</b> (Sum) on the result → <b>Set Variable</b> <code>Steps</code>. Repeat the same pattern for the metrics you want: Distance Walking/Running, Active Energy, Flights Climbed, Dietary Energy, Dietary Water, Resting Heart Rate (Average), Heart Rate Variability (Average), Weight (Latest). Sleep/workouts: use Health Auto Export app automation instead if you have it — same endpoint, JSON format auto-detected.</li>
+            <li>Add <b>Current Date</b> → <b>Format Date</b> (Custom: <code>yyyy-MM-dd</code>) → Set Variable <code>Today</code>.</li>
+            <li>Add <b>Text</b> action with this JSON, inserting your variables where shown:<br />
+              <code>{'{'}"daily":[{'{'}"date":"[Today]","steps":[Steps],"distanceKm":[Distance],"calories":[ActiveEnergy],"floors":[Flights],"foodKcal":[FoodKcal],"waterMl":[WaterMl],"restingHr":[RestingHR],"hrv":[HRV],"weightKg":[Weight]{'}'}]{'}'}</code><br />
+              (omit fields you didn't add; numbers unquoted, date quoted)</li>
+            <li>Add <b>Get Contents of URL</b>: URL = <code>https://pulse-voij.vercel.app/api/ingest/apple-health</code>, Method = <b>POST</b>, Headers: <code>x-ingest-token</code> = your token, <code>Content-Type</code> = <code>application/json</code>, Request Body = <b>File</b> → the Text above. First run: allow Health + network access when iOS asks.</li>
+            <li>Automate: Shortcuts → <b>Automation</b> → <b>+</b> → <b>Time of Day</b> 7:00 AM, Daily → <b>Run Immediately</b> (no confirmation) → action <b>Run Shortcut: Pulse Sync</b>. Done — it syncs daily on its own.</li>
+          </ol>
+          <p className="note">Persistence: with Vercel KV/Upstash env vars (<code>KV_REST_API_URL</code>/<code>KV_REST_API_TOKEN</code>) aggregates are stored durably and accumulate history server-side. Without KV they live in server memory (lost on redeploy) plus this browser's cache — add the free KV integration in Vercel → Storage for durability. Health data is never put on GitHub.</p>
+        </details>
+        <p className="note"><b>Optional one-time history backfill (not daily):</b> iPhone Health app → profile photo → <b>Export All Health Data</b> → upload the ZIP here once. Parsed in your browser, nothing raw uploaded. Also accepts Health Auto Export JSON.</p>
+        <input type="file" accept=".zip,.xml,.json" onChange={e => e.target.files?.[0] && importApple(e.target.files[0])} />
+      </section>
+
       <section className="card span12"><h2>Import Takeout</h2>
         <p className="note">Google Takeout ZIP (Google Health / Fitbit), processed entirely in your browser — nothing uploaded.</p>
         <input type="file" accept=".zip" onChange={e => e.target.files?.[0] && importTakeout(e.target.files[0])} />

@@ -99,3 +99,36 @@ Connection diagnostics; a type returning 0 points or an error never breaks
 the rest. Note: the Google Health API currently exposes no nutrition
 *read* scope (only `googlehealth.nutrition.writeonly`), so food/water may
 return errors/empty until Google adds one.
+
+## Apple Health (automatic — no daily manual export)
+
+Apple has no web API. Pulse supports, in priority order:
+
+1. **iOS Shortcut + Personal Automation (automatic daily, recommended).**
+   Set `INGEST_TOKEN` (long random string) in Vercel env, redeploy. Create a
+   Shortcut "Pulse Sync" that reads today's Health samples (Find Health
+   Samples → Calculate Statistics), builds aggregate JSON
+   `{"daily":[{"date":"yyyy-MM-dd","steps":...,"distanceKm":...,"calories":...,"floors":...,"foodKcal":...,"waterMl":...,"restingHr":...,"hrv":...,"weightKg":...}]}`,
+   and POSTs it via Get Contents of URL to
+   `https://pulse-voij.vercel.app/api/ingest/apple-health` with header
+   `x-ingest-token: <your token>`. Add a Personal Automation: Time of Day
+   7:00 AM daily, Run Immediately, Run Shortcut. Full step list is in the
+   in-app "Connect Apple Health" card. Apple does not allow importing
+   unsigned `.shortcut` files generated outside iOS, so the Shortcut is
+   created on-device from those steps.
+2. **Health Auto Export app automation** — point its REST API export at the
+   same endpoint with the same token header; HAE JSON is auto-detected
+   (metrics, workouts, sleep).
+3. **One-time history backfill only:** Health app → Export All Health Data →
+   upload ZIP in the dashboard. Parsed in-browser; raw file never uploaded.
+
+Ingest merges each post into stored history (daily aggregates, workouts,
+sleep deduped). **Persistence:** durable when Vercel KV / Upstash env vars
+are present (`KV_REST_API_URL` + `KV_REST_API_TOKEN`, or
+`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`) — add the free KV
+integration in Vercel → Storage. Without KV, aggregates live in server
+memory (lost on redeploy/new instance) plus the dashboard browser's
+localStorage cache; the daily Shortcut re-posts, so data self-heals.
+Health data is never stored on GitHub. Apple + Google data merge in the UI;
+Apple is preferred for food, water, floors and walking metrics (Google
+Health API has no nutrition read scope), workouts deduped across sources.
