@@ -175,5 +175,8 @@ memory (lost on redeploy/new instance) plus the dashboard browser's
 localStorage cache; the daily Shortcut re-posts, so data self-heals.
 Health data is never stored on GitHub. Apple + Google data merge in the UI;
 Apple is preferred for food, water, floors and walking metrics (Google
-Health API has no nutrition read scope), workouts deduped across sources.
+Health API has no nutrition read scope), workouts deduped across sources:
+same type + start within 10 min (or overlapping interval) merges into one
+entry, keeping the richer record (HR/steps/elevation/AZM) and Google/Fitbit
+distance/duration/calories (`lib/workouts.ts`, tests in `tests/`).
 

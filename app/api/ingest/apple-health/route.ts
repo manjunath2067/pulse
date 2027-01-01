@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySession } from '@/lib/session';
 import { parseHealthAutoExport, type AppleData } from '@/lib/appleHealth';
+import { dedupeWorkouts } from '@/lib/workouts';
 
 // Apple Health automatic ingest (iOS Shortcut / Health Auto Export automation).
 // POST with header  x-ingest-token: <INGEST_TOKEN>  (set in Vercel env; never in chat).
@@ -104,13 +105,14 @@ export async function POST(req: NextRequest) {
     if (prev?.data) {
       const byDate = new Map(prev.data.daily.map(d => [d.date, { ...d }]));
       parsed.daily.forEach(d => byDate.set(d.date, { ...(byDate.get(d.date) || {}), ...d }));
-      const wKey = (w: any) => `${w.date}|${w.type}|${w.minutes || ''}|${w.distanceKm || ''}`;
-      const wMap = new Map(prev.data.workouts.map(w => [wKey(w), w]));
-      parsed.workouts.forEach(w => wMap.set(wKey(w), w));
+      const workouts = dedupeWorkouts([
+        ...prev.data.workouts.map(w => ({ ...w, source: 'apple-health' })),
+        ...parsed.workouts.map(w => ({ ...w, source: 'apple-health' })),
+      ]).slice(-100);
       const sMap = new Map(prev.data.sleep.map(s => [s.date, s]));
       parsed.sleep.forEach(s => sMap.set(s.date, s));
       merged = { ...parsed, daily: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-180),
-        workouts: [...wMap.values()].slice(-100), sleep: [...sMap.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-60),
+        workouts, sleep: [...sMap.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-60),
         heightCm: parsed.heightCm || prev.data.heightCm };
     }
     const stored = await save(merged);

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Insight } from '@/lib/insights';
 import type { AppleData } from '@/lib/appleHealth';
+import { dedupeWorkouts, type Workout } from '@/lib/workouts';
 
 type Day = { date: string; steps?: number; distanceKm?: number; calories?: number; totalCalories?: number; floors?: number;
   restingHr?: number; hrv?: number; nonRemHr?: number; spo2?: number; spo2Low?: number; weightKg?: number; bodyFatPct?: number;
@@ -12,9 +13,6 @@ type Day = { date: string; steps?: number; distanceKm?: number; calories?: numbe
   basalCalories?: number; walkingSpeedKmh?: number; stepLengthCm?: number; asymmetryPct?: number };
 type SleepRec = { date: string; start?: string; end?: string; minutes?: number; minutesAwake?: number;
   minutesToFallAsleep?: number; efficiency?: number; awakenings?: number; deepMin?: number; remMin?: number; lightMin?: number };
-type Workout = { date: string; start?: string; type: string; minutes?: number; distanceKm?: number; calories?: number;
-  elevationGainM?: number; avgHr?: number; paceMinPerKm?: number; steps?: number; activeZoneMinutes?: number;
-  cadence?: number; strideLengthM?: number; hasGps?: boolean };
 type Diag = { type: string; ok: boolean; status?: number; count: number; error?: string };
 type Data = { source: string; daily: Day[]; sleep?: SleepRec[]; workouts: Workout[]; heightCm?: number; diagnostics?: Diag[]; error?: string; message?: string };
 const avg = (a: (number | undefined)[]) => { const v = a.filter((x): x is number => typeof x === 'number' && x > 0); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : undefined; };
@@ -223,12 +221,15 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       Object.entries(d).forEach(([k, v]) => { if (v !== undefined && (cur[k as keyof Day] === undefined || !applePreferred.includes(k))) (cur as any)[k] = v; });
       byDate.set(d.date, cur); });
     const daily = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-    const wKey = (w: Workout) => `${w.date}|${Math.round(w.minutes || 0)}|${Math.round((w.distanceKm || 0) * 2) / 2}`;
-    const wMap = new Map<string, Workout>();
-    (apple?.workouts || []).forEach(w => wMap.set(wKey(w as Workout), w as Workout));
-    (data?.workouts || []).forEach(w => { const k = wKey(w); const ex = wMap.get(k);
-      wMap.set(k, ex ? { ...ex, ...Object.fromEntries(Object.entries(w).filter(([, v]) => v !== undefined)) } : w); });
-    const workouts = [...wMap.values()].sort((a, b) => String(a.start || a.date).localeCompare(String(b.start || b.date)));
+    // Same session arrives from both Google/Fitbit and Apple with slightly
+    // different numbers (6.3 vs 6.2 km, 2h26 vs 2h1): dedupe by type +
+    // start/overlap, keeping the richer entry. Everything downstream
+    // (recent 5, latest, monthly running, longest run, load, records, AI
+    // aggregates) reads this one list.
+    const workouts = dedupeWorkouts([
+      ...(apple?.workouts || []).map(w => ({ ...w, source: 'apple-health' } as Workout)),
+      ...(data?.workouts || []).map(w => ({ ...w, source: 'google-health' } as Workout)),
+    ]);
     const sMap = new Map<string, SleepRec>();
     (apple?.sleep || []).forEach(x => sMap.set(x.date, x as SleepRec));
     (data?.sleep || []).forEach(x => sMap.set(x.date, { ...(sMap.get(x.date) || {}), ...x }));
