@@ -27,16 +27,21 @@ const paceFmt = (p?: number) => p ? `${Math.floor(p)}:${String(Math.round((p % 1
 
 function Ring({ value, label, sub, color, has }: { value: number; label: string; sub: string; color: string; has: boolean }) {
   const r = 52, c = 2 * Math.PI * r, p = has ? clamp(value) : 0;
+  // Gradient ids must be valid url(#...) references: labels contain spaces/dots,
+  // which previously made the coloured arc invisible (grey rings).
+  const gid = 'g-' + label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   return <div className="ringWrap">
-    <svg viewBox="0 0 128 128" className="ringSvg" role="img" aria-label={`${label} ${has ? p + '%' : 'no data'}`}>
-      <defs><linearGradient id={`g-${label}`} x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor={color} /><stop offset="100%" stopColor={color} stopOpacity=".55" />
-      </linearGradient></defs>
-      <circle cx="64" cy="64" r={r} className="ringTrack" />
-      <circle cx="64" cy="64" r={r} className="ringArc" stroke={`url(#g-${label})`}
-        strokeDasharray={c} strokeDashoffset={c - (p / 100) * c} />
-    </svg>
-    <div className="ringCenter"><div className="ringValue">{has ? `${p}%` : '—'}</div></div>
+    <div className="ringDial">
+      <svg viewBox="0 0 128 128" className="ringSvg" role="img" aria-label={`${label} ${has ? p + '%' : 'no data'}`}>
+        <defs><linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={color} /><stop offset="100%" stopColor={color} stopOpacity=".55" />
+        </linearGradient></defs>
+        <circle cx="64" cy="64" r={r} className="ringTrack" />
+        <circle cx="64" cy="64" r={r} className="ringArc" stroke={`url(#${gid})`}
+          strokeDasharray={c} strokeDashoffset={c - (p / 100) * c} />
+      </svg>
+      <div className="ringCenter"><div className="ringValue">{has ? `${p}%` : '—'}</div></div>
+    </div>
     <div className="ringLabelBelow">{label}</div>
     <div className="ringSub">{sub}</div>
   </div>;
@@ -86,8 +91,8 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     if (j?.data?.daily?.length) { setApple(j.data); try { localStorage.setItem('pulse-apple', JSON.stringify(j.data)); } catch {}
       setAppleSyncAt(j.storedAt || new Date().toISOString()); }
   }).catch(() => {}); }, [signedIn]);
-  useEffect(() => { const t = localStorage.getItem('pulse-theme'); if (t === 'light' || t === 'dark') setTheme(t); }, []);
-  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('pulse-theme', theme); }, [theme]);
+  useEffect(() => { const t = localStorage.getItem('pulse-theme-v2'); if (t === 'light' || t === 'dark') setTheme(t); }, []);
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('pulse-theme-v2', theme); }, [theme]);
   useEffect(() => {
     if (signedIn) fetch('/api/health').then(async r => {
       const j = await r.json().catch(() => ({}));
@@ -249,8 +254,8 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     <header className="topbar">
       <div className="brand"><span className="brandMark" />Pulse</div>
       <div className="topActions">
-        <button className="chip" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? '☀ Light' : '● Dark'}</button>
-        {signedIn ? <><a className="chip" href="/">Refresh</a><a className="chip" href="/api/auth/logout">Sign out</a></>
+        <button className="chip" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? '☀ Light' : '🌙 Dark'}</button>
+        {signedIn ? <><a className="chip" href="/" aria-label="Refresh data">↻ Refresh</a><a className="chip" href="/api/auth/logout">Sign out</a></>
           : configured ? <a className="btn" href="/api/auth/login">Sign in with Google</a>
             : <span className="badge">Setup required</span>}
       </div>
@@ -263,9 +268,9 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
         <p className="sub">{has ? (stats.recovery >= 80 ? 'Primed for progress — go for quality today.' : stats.recovery >= 60 ? 'Steady. Build smart, keep it controlled.' : 'Recover first today — easy movement and early sleep.') : 'Recovery, strain and sleep scores from Google Health, with AI coaching.'}</p>
       </div>
       <div className="rings">
-        <Ring label="Strain · Today" value={stats.strain} has={has} color="#fb923c" sub={has ? `${fmt(stats.loadToday)} min workout · ${fmt(stats.stepsToday)} steps today` : '—'} />
-        <Ring label="Recovery · Today" value={stats.recovery} has={has} color="#34d399" sub={has ? (stats.recovery >= 80 ? 'Go for quality' : stats.recovery >= 60 ? 'Controlled effort' : 'Take it easy') : '—'} />
-        <Ring label="Sleep · Last night" value={stats.sleepScore} has={has} color="#818cf8" sub={has ? `${fmt(stats.sleepLast, 1)} h last night · need 8 h` : '—'} />
+        <Ring label="Strain · Today" value={stats.strain} has={has} color="#f97316" sub={has ? `${fmt(stats.loadToday)} min workout · ${fmt(stats.stepsToday)} steps today` : '—'} />
+        <Ring label="Recovery · Today" value={stats.recovery} has={has} color="#10b981" sub={has ? (stats.recovery >= 80 ? 'Go for quality' : stats.recovery >= 60 ? 'Controlled effort' : 'Take it easy') : '—'} />
+        <Ring label="Sleep · Last night" value={stats.sleepScore} has={has} color="#6366f1" sub={has ? `${fmt(stats.sleepLast, 1)} h last night · need 8 h` : '—'} />
       </div>
       {has && <details className="howScores">
         <summary>How your scores work — today's inputs</summary>
@@ -489,7 +494,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}{apple ? ` · 🍎 Apple Health synced${appleSyncAt ? ' ' + new Date(appleSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}` : ''}. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Scores are transparent estimates, not medical advice.</p>
 
     <nav className="bottomNav" aria-label="Sections">
-      {nav.map(([id, icon, label]) => <button key={id} className={tab === id ? 'navBtn active' : 'navBtn'} onClick={() => go(id)}>
+      {nav.map(([id, icon, label]) => <button key={id} className={tab === id ? 'navBtn active' : 'navBtn'} aria-current={tab === id ? 'true' : undefined} onClick={() => go(id)}>
         <span className="navIcon">{icon}</span><span>{label}</span></button>)}
     </nav>
   </main>;

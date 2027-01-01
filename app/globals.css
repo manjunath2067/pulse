@@ -152,3 +152,95 @@ html[data-theme="light"] .ringTrack{stroke:rgba(15,23,42,.14)}
   .card{padding:20px 18px}
   .wrap{padding-left:14px;padding-right:14px}
 }
+
+/* --- 2027-01-01 mobile redesign + whole-site QA (owner: check whole website) --- */
+html,body{overflow-x:clip;max-width:100%}
+img,svg{max-width:100%}
+.wrap{width:100%;padding:16px 16px calc(104px + env(safe-area-inset-bottom))}
+.topbar{flex-wrap:nowrap;padding:2px 0 14px;gap:10px}
+.brand{font-size:20px;flex:none}
+.brandMark{width:24px;height:24px;flex:none}
+.topActions{flex-wrap:nowrap;gap:7px;margin-left:auto;min-width:0}
+.chip{min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:8px 13px;font-size:13px;white-space:nowrap}
+.btn{min-height:44px;align-items:center;padding:10px 16px;font-size:14px;white-space:nowrap}
+.heroCard{border-radius:26px;padding:24px 20px 20px;margin-bottom:14px}
+.eyebrow{font-size:11px}
+.heroText h1{font-size:clamp(29px,7.5vw,48px);line-height:1.06;margin:8px 0 8px;overflow-wrap:break-word}
+.sub{font-size:15px;line-height:1.55}
+.rings{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:22px}
+.ringWrap{min-width:0;padding:0}
+.ringDial{position:relative;width:min(150px,100%);margin:0 auto;aspect-ratio:1}
+.ringSvg{width:100%;height:100%;display:block}
+.ringCenter{position:absolute;inset:0;display:grid;place-content:center}
+.ringValue{font-size:clamp(21px,6vw,34px);line-height:1}
+.ringLabelBelow{font-size:13px;line-height:1.3;margin-top:8px;overflow-wrap:break-word}
+.ringSub{font-size:11.5px;line-height:1.4;margin-top:4px;overflow-wrap:break-word}
+.howScores{margin-top:18px;padding-top:8px}
+.howScores summary,.diagnostics summary{min-height:44px;display:flex;align-items:center;font-size:14px}
+.card{border-radius:22px;padding:21px;margin-bottom:0}
+.card h2{font-size:19px;line-height:1.25}
+.notice,.coach,.winCard{margin-bottom:14px}
+.coachHead{gap:11px;min-width:0}
+.coachHead h2{overflow-wrap:break-word}
+.aiDot{width:34px;height:34px}
+.coachSummary{font-size:15px;line-height:1.6;overflow-wrap:break-word}
+.actions li{font-size:14.5px;padding:11px 13px}
+.grid{gap:13px}
+.big{font-size:clamp(31px,9vw,44px)}
+.big.small{font-size:26px}
+.unit{font-size:14px}
+.note{font-size:13.5px;line-height:1.55;overflow-wrap:break-word}
+.label{font-size:11px}
+.stat{min-width:0}
+.statGrid{gap:14px 12px}
+.statValue{font-size:clamp(19px,5.4vw,24px);overflow-wrap:anywhere}
+.spark{height:56px}
+.progress{margin:14px 0 8px}
+.sectionTitle{font-size:22px;margin:26px 2px 12px;scroll-margin-top:12px}
+.tableWrap{max-width:100%;overflow-x:auto;border-radius:12px}
+table{min-width:620px;font-size:13.5px}
+td,th{padding:10px 8px}
+.macroHead{font-size:13px;gap:6px 10px}
+.monthChart{gap:7px;margin-top:16px}
+.monthKm{font-size:11px}
+.monthLabel{font-size:11px}
+.monthBarWrap{height:92px}
+.diagnostics{padding:8px 20px 16px;margin-top:14px}
+.diagRow{font-size:13.5px}
+.footer{margin-top:24px;font-size:12.5px}
+/* fixed full-width bottom nav, never floats over content */
+.bottomNav{left:0;right:0;bottom:0;transform:none;width:100%;max-width:none;border-radius:20px 20px 0 0;
+  border-left:0;border-right:0;border-bottom:0;justify-content:space-around;
+  padding:8px 10px calc(8px + env(safe-area-inset-bottom));
+  background:color-mix(in srgb,var(--panel-solid) 92%,transparent);backdrop-filter:blur(18px)}
+.navBtn{flex:1;max-width:150px;min-height:52px;font-size:12px;padding:7px 10px;border-radius:16px}
+.navBtn.active{background:var(--panel);color:var(--text);box-shadow:inset 0 0 0 1px var(--line)}
+.navIcon{font-size:18px}
+button,a,summary{-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:8px}
+html[data-theme="light"] .chip{background:rgba(255,255,255,.9)}
+html[data-theme="light"] .bottomNav{background:rgba(255,255,255,.94)}
+html[data-theme="light"] .watchout{color:#c2410c}
+html[data-theme="light"] .badge{color:#c2410c;background:rgba(249,115,22,.14)}
+@media(max-width:640px){
+  .wrap{padding-left:13px;padding-right:13px}
+  .heroCard{padding:21px 16px 18px;border-radius:24px}
+  .card{padding:19px 17px;border-radius:21px}
+  .rings{gap:6px}
+  .ringLabelBelow{font-size:12px}
+  .ringSub{font-size:11px}
+  .statGrid,.statGrid.small{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .chip{padding:8px 11px;font-size:12.5px}
+  .brand{font-size:19px}
+  .monthBarWrap{height:82px}
+  .diagnostics{padding-left:17px;padding-right:17px}
+}
+@media(max-width:380px){
+  .chip{padding:8px 9px;font-size:12px}
+  .topActions{gap:5px}
+  .ringValue{font-size:20px}
+  .ringLabelBelow{font-size:11.5px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition:none!important;scroll-behavior:auto!important}
+}
