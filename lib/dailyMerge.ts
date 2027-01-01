@@ -117,3 +117,38 @@ export function stepsAudit(days: DailyLike[]) {
       (m, d) => (d.steps as number) > ((m?.steps as number) || 0) ? d : m, undefined),
   };
 }
+
+// One steps summary for every display (owner report 2027-01-01: "some
+// places 9000, some 8000"). Root cause: the Steps card's big number was
+// the 7-day AVERAGE while Today summary / Strain showed TODAY's partial
+// total — different windows, both reading as "steps". Now every "today"
+// surface reads `today` from here (exact IST calendar date, merged
+// Google-wins value, never a fallback to yesterday), and averages /
+// yesterday are separate, explicitly labelled fields.
+export function stepsSummary(days: DailyLike[], todayStr: string) {
+  const shift = (n: number) =>
+    new Date(Date.parse(todayStr + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const byDate = new Map(days.map(d => [d.date, d]));
+  const avgOf = (win: DailyLike[]) => {
+    const v = win.map(d => d.steps).filter((x): x is number => isNum(x) && x > 0);
+    return { avg: v.length ? v.reduce((a, b) => a + b, 0) / v.length : undefined, days: v.length };
+  };
+  const last7 = avgOf(lastCalendarDays(days, todayStr, 7));
+  const prev7 = avgOf(lastCalendarDays(days, shift(-7), 7));
+  const audit28 = stepsAudit(lastCalendarDays(days, todayStr, 28));
+  const today = byDate.get(todayStr);
+  const yesterday = byDate.get(shift(-1));
+  const latest = [...days].reverse().find(d => d.date <= todayStr && isNum(d.steps));
+  return {
+    todaySteps: isNum(today?.steps) ? today.steps : undefined,
+    todaySource: today?.stepsSource as string | undefined,
+    yesterdaySteps: isNum(yesterday?.steps) ? yesterday.steps : undefined,
+    latestSteps: latest?.steps as number | undefined,
+    latestDate: latest?.date,
+    avg7: last7.avg, avg7Days: last7.days,
+    prevAvg7: prev7.avg, prevAvg7Days: prev7.days,
+    total28: audit28.total, avg28: audit28.avgPerDay, days28: audit28.days,
+    googleDays28: audit28.googleDays, appleDays28: audit28.appleDays,
+    maxDay: audit28.maxDay,
+  };
+}

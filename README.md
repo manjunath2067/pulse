@@ -134,6 +134,13 @@ Sleep · Last night.
   stepPoints = min(stepsToday / 12000, 1) × 30,
   zonePoints = min(zoneMinutesToday / 60, 1) × 15.
   Typical-day context (chronic minutes/day, stepsAvg7) is shown alongside.
+  Steps displays are unified via `stepsSummary` (`lib/dailyMerge.ts`):
+  Today summary, Steps card, Strain and AI aggregates all show the same
+  merged today value (exact IST date, Google-wins, Apple fallback; never
+  yesterday relabelled, never sources summed). The 7-day average and
+  yesterday are shown only as explicitly labelled context — the Steps
+  card previously led with the 7-day average (~9,000) while Today/Strain
+  showed today's partial total (~8,000).
 - **Sleep %** = clamp(effectiveSleepH / 8 × 100
   − stdev(last 7 main nights) × 4, 0, 100). Consistency is a small factor only.
   The Biology Sleep card's big value is total sleep (night + nap, uncapped)

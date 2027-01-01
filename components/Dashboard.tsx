@@ -4,7 +4,7 @@ import type { Insight } from '@/lib/insights';
 import type { AppleData } from '@/lib/appleHealth';
 import { dedupeWorkouts, type Workout } from '@/lib/workouts';
 import { bestMilestones, formatRaceTime, formatPaceSec } from '@/lib/milestones';
-import { mergeDaily, lastCalendarDays, stepsAudit } from '@/lib/dailyMerge';
+import { mergeDaily, lastCalendarDays, stepsSummary } from '@/lib/dailyMerge';
 import { dedupeSleepSessions, summarizeSleep, effectiveSleepHours } from '@/lib/sleep';
 
 type Day = { date: string; steps?: number; distanceKm?: number; calories?: number; totalCalories?: number; floors?: number;
@@ -309,9 +309,11 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
     // totals such as steps.
     const istToday0 = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     const last7 = lastCalendarDays(daily, istToday0, 7);
-    const prev7 = lastCalendarDays(daily, new Date(Date.parse(istToday0) - 7 * 864e5).toISOString().slice(0, 10), 7);
     const base = lastCalendarDays(daily, istToday0, 28);
-    const audit28 = stepsAudit(base);
+    // ONE steps summary for every surface: today (exact date) vs 7-day avg
+    // vs yesterday vs 28-day — previously the Steps card big number was the
+    // 7-day average while Today/Strain showed today's total (9000 vs 8000).
+    const stepsSum = stepsSummary(daily, istToday0);
     const sleep = avg(last7.map(d => d.sleepHours));
     // Main night + naps are separate sessions (lib/sleep.ts): sleepLast is
     // the latest main night; today's nap(s) add on top for total/effective.
@@ -331,14 +333,14 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
     const ratio = load28 ? load7 / load28 : undefined;
     // ---- TODAY scores (owner request 2027-01-01): primary inputs are today /
     // last night / latest readings; 28-day baselines only give context.
-    const todayDay = daily.find(d => d.date === istToday0) || daily[daily.length - 1];
+    const todayDay = daily.find(d => d.date === istToday0); // exact today only — never yesterday relabelled
     const yesterdayStr = new Date(Date.parse(istToday0) - 864e5).toISOString().slice(0, 10);
     const latestVal = (k: keyof Day) => [...daily].reverse().find(d => d[k])?.[k] as number | undefined;
     const rhrLatest = latestVal('restingHr'), hrvLatest = latestVal('hrv');
     const stepsToday = todayDay?.steps, zoneToday = todayDay?.zoneMinutes;
     const loadOn = (date: string) => workouts.filter(w => w.date === date).reduce((sum, w) => sum + (w.minutes || 0), 0);
     const loadToday = loadOn(istToday0), loadYesterday = loadOn(yesterdayStr);
-    const steps = avg(last7.map(d => d.steps));
+    const steps = stepsSum.avg7; // 7-day average, labelled /day wherever shown
     // Recovery (today) = 65 base
     //   + sleep term: clamp((effectiveSleepH - 7.2h) * 14, -25, +18), where
     //     effective = last night + half of today's nap, capped at 8 h.
@@ -400,7 +402,8 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
       latestSleepEnd: sleepSummary.latestEnd, mainSleep: sleepSummary.mainLast,
       napsToday: sleepSummary.napsToday,
       rhr, rhrBase, hrv, hrvBase, spo2: avg(last7.map(d => d.spo2)),
-      steps, stepsPrev: avg(prev7.map(d => d.steps)), load7, load28, ratio,
+      steps, stepsPrev: stepsSum.prevAvg7, stepsYesterday: stepsSum.yesterdaySteps,
+      stepsTodaySource: stepsSum.todaySource, stepsLatest: stepsSum.latestSteps, stepsLatestDate: stepsSum.latestDate, load7, load28, ratio,
       recovery, strain, sleepScore, longest, longestRun, longestRunWorkout, best5k, best10k, weight,
       monthlyRunning, thisMonthKm: thisMonth.km, runsThisMonth: thisMonth.runs,
       prevMonthKm: monthlyRunning[4].km, monthlyGoalKm, monthlyRemainingKm,
@@ -408,8 +411,8 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
       sleepTerm, hrvTerm, rhrTerm, loadPenalty, strainLoad, strainMove, sleepSd: sd,
       rhrLatest, hrvLatest, stepsToday, zoneToday, loadToday, loadYesterday, strainWorkout, strainSteps, strainZone,
       workouts7: inDays(7).length, distance7: inDays(7).reduce((s, w) => s + (w.distanceKm || 0), 0),
-      stepsTotal28: audit28.total, stepsAvg28: audit28.avgPerDay, stepsDays28: audit28.days,
-      stepsGoogleDays28: audit28.googleDays, stepsAppleDays28: audit28.appleDays,
+      stepsTotal28: stepsSum.total28, stepsAvg28: stepsSum.avg28, stepsDays28: stepsSum.days28,
+      stepsGoogleDays28: stepsSum.googleDays28, stepsAppleDays28: stepsSum.appleDays28,
       distanceTotal28: sum(base.map(d => d.distanceKm)),
       workouts28: inDays(28).length, bestPaceRun,
       maxStepsDay: daily.reduce((m, d) => (d.steps || 0) > (m?.steps || 0) ? d : m, undefined as Day | undefined),
@@ -423,7 +426,7 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
     date: last?.date, recovery: stats.recovery, strain: stats.strain, sleepScore: stats.sleepScore,
     sleepHoursAvg7: stats.sleep, sleepHoursLast: stats.sleepLast,
     napHoursToday: stats.napHoursToday, totalSleepHoursToday: stats.totalSleepToday,
-    stepsToday: stats.stepsToday, loadMinutesToday: stats.loadToday, loadMinutesYesterday: stats.loadYesterday,
+    stepsToday: stats.stepsToday, stepsYesterday: stats.stepsYesterday, loadMinutesToday: stats.loadToday, loadMinutesYesterday: stats.loadYesterday,
     restingHrLatest: stats.rhrLatest, hrvLatest: stats.hrvLatest, zoneMinutesToday: stats.zoneToday,
     restingHrAvg7: stats.rhr, restingHrBaseline: stats.rhrBase, hrvAvg7: stats.hrv, hrvBaseline: stats.hrvBase,
     spo2Avg7: stats.spo2, stepsAvg7: stats.steps, stepsPrev7: stats.stepsPrev,
@@ -518,7 +521,7 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
           <div><h3>Strain today {stats.strain}%</h3>
             <ul>
               <li>Today's workout {fmt(stats.strainWorkout, 1)} pts — {fmt(stats.loadToday)} min today (90 min = full 55 pts; typical day ≈ {fmt(stats.load28 / 7)} min)</li>
-              <li>Today's steps {fmt(stats.strainSteps, 1)} pts — {fmt(stats.stepsToday)} steps (12,000 = full 30 pts; 7-day avg {fmt(stats.steps)})</li>
+              <li>Today's steps {fmt(stats.strainSteps, 1)} pts — {fmt(stats.stepsToday)} steps (12,000 = full 30 pts; 7-day avg {fmt(stats.steps)}/day)</li>
               <li>Today's intensity {fmt(stats.strainZone, 1)} pts — {fmt(stats.zoneToday)} zone minutes (60 = full 15 pts)</li>
             </ul><p className="note">Today only = {stats.strain}%. This week so far: {fmt(stats.load7)} min (acute:chronic {fmt(stats.ratio, 2)}).</p></div>
           <div><h3>Sleep {stats.sleepScore}%</h3>
@@ -571,10 +574,12 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
     <div className="grid">
       <section className="card bioCard span12" style={{ '--accent': '#fbbf24' } as React.CSSProperties}>
         <BioHead icon="sun" title={`Today summary${today && today.date !== todayStr ? ` (${today.date}, latest day)` : ''}`}
-          chip={today?.steps ? `${fmt(today.steps)} steps` : undefined} />
+          chip={stats.stepsToday ? `${fmt(stats.stepsToday)} steps today` : undefined} />
         <div className="tileGrid tileGrid3">
-          <BioTile label="Steps" value={fmt(today?.steps)} note={`${fmt(today?.distanceKm, 1)} km · goal 12,000`}>
-            <Gauge value={today?.steps} min={0} max={12000} color="linear-gradient(90deg,#38bdf8,#34d399)" left="0" right="12k" />
+          <BioTile label="Steps today" value={fmt(stats.stepsToday)} note={stats.stepsToday
+              ? `${fmt(today?.distanceKm, 1)} km today · goal 12,000 · ${stats.stepsTodaySource === 'apple-health' ? 'Apple Health copy' : 'Google Health'}`
+              : `No steps yet today${stats.stepsLatest ? ` · latest ${stats.stepsLatestDate}: ${fmt(stats.stepsLatest)}` : ''}`}>
+            <Gauge value={stats.stepsToday} min={0} max={12000} color="linear-gradient(90deg,#38bdf8,#34d399)" left="0" right="12k" />
           </BioTile>
           <BioTile label="Active calories" value={`${fmt(today?.calories)} kcal`} note={today?.totalCalories ? `Total ${fmt(today.totalCalories)} kcal` : 'Active burn today'}>
             <MiniSpark data={daily} k="calories" color="#fb923c" />
@@ -658,16 +663,18 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
         <p className="note">Dashed line = 90 km goal · run workouts only, calendar months (IST).</p></section>
 
       <section className="card bioCard span4" style={{ '--accent': '#38bdf8' } as React.CSSProperties}>
-        <BioHead icon="steps" title="Steps · 7-day avg"
-          chip={stats.steps && stats.stepsPrev ? `${stats.steps >= stats.stepsPrev ? '▲' : '▼'} vs last week` : undefined} />
-        <div className="big">{fmt(stats.steps)}</div>
-        <p className="note bioContext">{stats.steps && stats.stepsPrev ? `${stats.steps >= stats.stepsPrev ? 'Up' : 'Down'} from previous week (${fmt(stats.stepsPrev)}).` : 'Daily movement'} · Google Health calendar-day total (reconciled across devices); Apple fills only days Google has none — sources never added together.</p>
+        <BioHead icon="steps" title="Steps · today"
+          chip={stats.steps ? `7-day avg ${fmt(stats.steps)}/day` : undefined} />
+        <div className="big">{fmt(stats.stepsToday)}<span className="unit">steps today</span></div>
+        <p className="note bioContext">{stats.stepsToday
+          ? `Today so far (partial day)${stats.stepsYesterday ? ` · yesterday ${fmt(stats.stepsYesterday)}` : ''} · 7-day avg ${fmt(stats.steps)}/day${stats.stepsPrev ? `, previous week ${fmt(stats.stepsPrev)}/day` : ''}.`
+          : `No steps recorded yet today${stats.stepsLatest ? ` · latest ${stats.stepsLatestDate}: ${fmt(stats.stepsLatest)}` : ''} · 7-day avg ${fmt(stats.steps)}/day.`} Google Health calendar-day total; Apple copy fills only days Google has none — never added together.</p>
         <Spark data={daily} k="steps" color="#38bdf8" /></section>
 
       <section className="card bioCard span4" style={{ '--accent': '#34d399' } as React.CSSProperties}>
         <BioHead icon="route" title="Distance · 7-day avg" chip={`28d ${fmt(stats.distanceTotal28, 1)} km`} />
         <div className="big">{fmt(avg(daily.slice(-7).map(d => d.distanceKm)), 1)}<span className="unit">km/day</span></div>
-        <p className="note bioContext">28-day total {fmt(stats.distanceTotal28, 1)} km · {fmt(stats.stepsTotal28)} steps</p>
+        <p className="note bioContext">28-day total {fmt(stats.distanceTotal28, 1)} km · {fmt(stats.stepsTotal28)} steps in 28 days</p>
         <Spark data={daily} k="distanceKm" color="#34d399" /></section>
 
       <section className="card bioCard span4" style={{ '--accent': '#fb923c' } as React.CSSProperties}>

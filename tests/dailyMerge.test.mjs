@@ -1,7 +1,7 @@
 // Run: node --test tests/dailyMerge.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeDaily, lastCalendarDays, stepsAudit } from '../lib/dailyMerge.ts';
+import { mergeDaily, lastCalendarDays, stepsAudit, stepsSummary } from '../lib/dailyMerge.ts';
 
 test('steps are never summed across Google + Apple; Google wins', () => {
   const out = mergeDaily(
@@ -83,4 +83,39 @@ test('screenshot-scale total is preserved when days are Google-only', () => {
   assert.equal(Math.round(audit.avgPerDay), 10807);
   assert.equal(audit.maxDay.date, '2026-12-05');
   assert.equal(audit.maxDay.steps, 39307);
+});
+
+test('stepsSummary: today vs 7-day avg vs yesterday are distinct (9000 vs 8000 report)', () => {
+  // 6 full days at 9167 + today partial 8000 => 7-day avg ~9000, today 8000.
+  const days = [];
+  for (let i = 6; i >= 1; i--) {
+    const date = new Date(Date.UTC(2027, 0, 1 - i)).toISOString().slice(0, 10);
+    days.push({ date, steps: 9167, stepsSource: 'google-health' });
+  }
+  days.push({ date: '2027-01-01', steps: 8000, stepsSource: 'google-health' });
+  const sum = stepsSummary(days, '2027-01-01');
+  assert.equal(sum.todaySteps, 8000);          // Today/Strain/Steps card
+  assert.equal(Math.round(sum.avg7), 9000);    // labelled avg/day only
+  assert.equal(sum.yesterdaySteps, 9167);
+  assert.equal(sum.todaySource, 'google-health');
+});
+
+test('stepsSummary: missing today never relabels yesterday as today', () => {
+  const sum = stepsSummary(
+    [{ date: '2026-12-31', steps: 9500, stepsSource: 'google-health' }], '2027-01-01');
+  assert.equal(sum.todaySteps, undefined);
+  assert.equal(sum.yesterdaySteps, 9500);
+  assert.equal(sum.latestSteps, 9500);
+  assert.equal(sum.latestDate, '2026-12-31');
+});
+
+test('stepsSummary: merged today value is Google-wins, Apple fallback labelled', () => {
+  const merged = mergeDaily(
+    [{ date: '2027-01-01', steps: 8000 }],
+    [{ date: '2027-01-01', steps: 11000 }], '2027-01-01');
+  assert.equal(stepsSummary(merged, '2027-01-01').todaySteps, 8000);
+  const appleOnly = mergeDaily([], [{ date: '2027-01-01', steps: 11000 }], '2027-01-01');
+  const sum = stepsSummary(appleOnly, '2027-01-01');
+  assert.equal(sum.todaySteps, 11000);
+  assert.equal(sum.todaySource, 'apple-health');
 });

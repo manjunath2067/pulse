@@ -6,7 +6,7 @@ export type Aggregates = {
   restingHrAvg7?: number; restingHrBaseline?: number;
   hrvAvg7?: number; hrvBaseline?: number; spo2Avg7?: number;
   stepsAvg7?: number; stepsPrev7?: number;
-  stepsToday?: number; loadMinutesToday?: number; loadMinutesYesterday?: number;
+  stepsToday?: number; stepsYesterday?: number; loadMinutesToday?: number; loadMinutesYesterday?: number;
   restingHrLatest?: number; hrvLatest?: number; zoneMinutesToday?: number;
   loadMinutes7?: number; loadMinutesChronicWeekly?: number; acuteChronicRatio?: number;
   longestRunKm?: number;
@@ -43,7 +43,7 @@ export function cleanAggregates(input: unknown): Aggregates {
     restingHrAvg7: num('restingHrAvg7', 0), restingHrBaseline: num('restingHrBaseline', 0),
     hrvAvg7: num('hrvAvg7', 0), hrvBaseline: num('hrvBaseline', 0), spo2Avg7: num('spo2Avg7'),
     stepsAvg7: num('stepsAvg7', 0), stepsPrev7: num('stepsPrev7', 0),
-    stepsToday: num('stepsToday', 0), loadMinutesToday: num('loadMinutesToday', 0),
+    stepsToday: num('stepsToday', 0), stepsYesterday: num('stepsYesterday', 0), loadMinutesToday: num('loadMinutesToday', 0),
     loadMinutesYesterday: num('loadMinutesYesterday', 0),
     restingHrLatest: num('restingHrLatest', 0), hrvLatest: num('hrvLatest', 0),
     zoneMinutesToday: num('zoneMinutesToday', 0),
@@ -96,6 +96,7 @@ export function ruleInsight(a: Aggregates): Insight {
   if (a.napHoursToday) bits.push(`nap ${a.napHoursToday} h today, ${a.totalSleepHoursToday ?? '—'} h total sleep`);
   if (a.restingHrLatest !== undefined) bits.push(`resting HR ${a.restingHrLatest} bpm`);
   if (a.hrvLatest !== undefined) bits.push(`HRV ${a.hrvLatest} ms`);
+  if (a.stepsToday !== undefined) bits.push(`${a.stepsToday} steps today${a.stepsYesterday !== undefined ? ` (yesterday ${a.stepsYesterday}, 7-day avg ${a.stepsAvg7 ?? '—'}/day)` : ''}`);
   if (a.loadMinutes7 !== undefined) bits.push(`${a.loadMinutes7} training min this week`);
   if (a.monthlyRunKm !== undefined) bits.push(`running ${a.monthlyRunKm}/90 km this month`);
   if (a.best5kSeconds !== undefined) bits.push(`best 5K ${raceTime(a.best5kSeconds)}`);
