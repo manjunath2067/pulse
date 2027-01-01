@@ -500,7 +500,7 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
       <div className="rings">
         <Ring label="Strain · Today" value={stats.strain} has={has} color="#f97316" sub={has ? `${fmt(stats.loadToday)} min workout · ${fmt(stats.stepsToday)} steps today` : '—'} />
         <Ring label="Recovery · Today" value={stats.recovery} has={has} color="#10b981" sub={has ? (stats.recovery >= 80 ? 'Go for quality' : stats.recovery >= 60 ? 'Controlled effort' : 'Take it easy') : '—'} />
-        <Ring label="Sleep · Last night" value={stats.sleepScore} has={has} color="#6366f1" sub={has ? (stats.napHoursToday > 0
+        <Ring label={stats.napHoursToday > 0 ? 'Sleep · Night + nap' : 'Sleep · Last night'} value={stats.sleepScore} has={has} color="#6366f1" sub={has ? (stats.napHoursToday > 0
           ? `${fmt(stats.sleepLast, 1)} h night + ${fmt(stats.napHoursToday, 1)} h nap · ${fmt(stats.totalSleepToday, 1)} h total`
           : `${fmt(stats.sleepLast, 1)} h last night · need 8 h`) : '—'} />
       </div>
@@ -510,7 +510,7 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
           <div><h3>Recovery today {stats.recovery}%</h3>
             <p>Starts at <b>65</b>, then adjusts:</p>
             <ul>
-              <li>Sleep {signed(stats.sleepTerm)} — effective {fmt(stats.sleepEffective, 1)} h ({fmt(stats.sleepLast, 1)} h last night{stats.napHoursToday > 0 ? ` + half of ${fmt(stats.napHoursToday, 1)} h nap, capped 8 h` : ''}) vs 7.2 h reference × 14 (capped −25…+18)</li>
+              <li>Sleep {signed(stats.sleepTerm)} — effective {fmt(stats.sleepEffective, 1)} h ({fmt(stats.sleepLast, 1)} h last night{stats.napHoursToday > 0 ? ` + half of today's nap (nap credit capped at 3 h of nap), effective capped at 8 h; displayed total ${fmt(stats.totalSleepToday, 1)} h is uncapped` : ''}) vs 7.2 h reference × 14 (capped −25…+18)</li>
               <li>Latest HRV {signed(stats.hrvTerm)} — {fmt(stats.hrvLatest)} ms vs 28-day baseline {fmt(stats.hrvBase)} ms (capped ±12)</li>
               <li>Latest resting HR {signed(stats.rhrTerm)} — {fmt(stats.rhrLatest)} bpm vs baseline {fmt(stats.rhrBase)} bpm (capped −12…+8)</li>
               <li>Recent load {stats.loadPenalty} — acute:chronic {fmt(stats.ratio, 2)} (−10 above 1.4) and yesterday {fmt(stats.loadYesterday)} min workout (−5 if ≥90 min)</li>
@@ -524,7 +524,7 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
           <div><h3>Sleep {stats.sleepScore}%</h3>
             <ul>
               <li>Last night — {fmt(stats.sleepLast, 1)} h of 8 h need (7-day avg {fmt(stats.sleep, 1)} h for context)</li>
-              {stats.napHoursToday > 0 && <li>Nap today — {fmt(stats.napHoursToday, 1)} h counts at half value; total sleep {fmt(stats.totalSleepToday, 1)} h, effective {fmt(stats.sleepEffective, 1)} h (capped 8 h) = {stats.sleepEffective ? fmt(stats.sleepEffective / 8 * 100) : '—'} pts</li>}
+              {stats.napHoursToday > 0 && <li>Nap today — {fmt(stats.napHoursToday, 1)} h shown in full in the {fmt(stats.totalSleepToday, 1)} h total, but for the score only the first 3 h of nap counts, at half value; effective {fmt(stats.sleepEffective, 1)} h (capped 8 h) = {stats.sleepEffective ? fmt(stats.sleepEffective / 8 * 100) : '—'} pts</li>}
               <li>Consistency −{fmt(stats.sleepSd * 4, 1)} — small factor: night-to-night variation (stdev {fmt(stats.sleepSd, 2)} h × 4)</li>
             </ul><p className="note">Mainly last night; a nap helps at half value, consistency is only a small adjustment.</p></div>
         </div>
@@ -714,10 +714,17 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
     <div className="grid">
       <section className="card bioCard span6" style={{ '--accent': '#818cf8' } as React.CSSProperties}>
         <BioHead icon="moon" title={stats.napHoursToday > 0 ? 'Sleep detail · last night + nap' : 'Sleep detail · last night'} chip={has ? `Sleep ${stats.sleepScore}%` : undefined} />
-        <div className="big">{fmt(lastSleep?.minutes !== undefined ? lastSleep.minutes / 60 : stats.sleepLast, 1)}<span className="unit">h asleep</span></div>
+        {/* Big value = TOTAL sleep (night + nap, uncapped) when a nap
+            exists, else the main night — owner request 2027-01-01. */}
+        <div className="big">{fmt(stats.napHoursToday > 0
+          ? stats.totalSleepToday
+          : (lastSleep?.minutes !== undefined ? lastSleep.minutes / 60 : stats.sleepLast), 1)}<span className="unit">h {stats.napHoursToday > 0 ? 'total sleep' : 'asleep'}</span></div>
+        {stats.napHoursToday > 0 && stats.sleepLast
+          ? <p className="note bioContext"><b>{fmt(stats.sleepLast, 1)} h night + {fmt(stats.napHoursToday, 1)} h nap</b> = {fmt(stats.totalSleepToday, 1)} h total · 7-day night avg {fmt(stats.sleep, 1)} h (target 7.5–8.5 h).</p>
+          : null}
         <p className="note bioContext">{stats.sleepLast
           ? (stats.napHoursToday > 0
-              ? `${fmt(stats.sleepLast, 1)} h last night + ${fmt(stats.napHoursToday, 1)} h nap today = ${fmt(stats.totalSleepToday, 1)} h total sleep · 7-day night avg ${fmt(stats.sleep, 1)} h (target 7.5–8.5 h).`
+              ? 'Stages below are last night; nap shown in tiles. Score credit: first 3 h of nap at half value (total above is uncapped).'
               : stats.sleepLast >= 8 ? 'Full 8 h banked — recovery gets its best fuel tonight too.'
               : `${fmt(8 - stats.sleepLast, 1)} h short of the 8 h need · 7-day avg ${fmt(stats.sleep, 1)} h (target 7.5–8.5 h).`)
           : 'Sleep stages and score context appear after a tracked night.'}</p>

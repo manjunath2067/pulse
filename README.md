@@ -120,7 +120,9 @@ Sleep · Last night.
 - **Effective sleep** = min(8, sleepLastNightH + min(napHoursToday, 3) × 0.5).
   Main night and naps are separate Google Health sleep sessions and can end
   the same date; both are kept (daily `sleepHours` = main night,
-  `napHours`/`totalSleepHours` alongside). A nap counts at half value.
+  `napHours`/`totalSleepHours` alongside). Displayed total sleep
+  (night + nap) is uncapped; only the score credit is capped — the first
+  3 h of nap counts, at half value, and effective sleep caps at 8 h.
 - **Recovery today %** = clamp(65
   + clamp((effectiveSleepH − 7.2) × 14, −25, +18)
   + clamp((hrvLatest / hrvBaseline28 − 1) × 60, −12, +12)
@@ -134,7 +136,8 @@ Sleep · Last night.
   Typical-day context (chronic minutes/day, stepsAvg7) is shown alongside.
 - **Sleep %** = clamp(effectiveSleepH / 8 × 100
   − stdev(last 7 main nights) × 4, 0, 100). Consistency is a small factor only.
-  The Sleep card shows last night, nap today and total (night + nap).
+  The Biology Sleep card's big value is total sleep (night + nap, uncapped)
+  with the split shown prominently; with no nap it is the main night.
 
 These are transparent estimates, not Bevel's proprietary algorithms and not
 medical advice. Bevel's numbers will differ because its models, baselines and
