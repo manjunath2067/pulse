@@ -4,7 +4,8 @@ import JSZip from 'jszip';
 
 type Day = { date: string; steps?: number; distanceKm?: number; calories?: number; restingHr?: number; hrv?: number; spo2?: number; weightKg?: number; sleepHours?: number };
 type Workout = { date: string; type: string; minutes?: number; distanceKm?: number; calories?: number };
-type Data = { source: string; daily: Day[]; workouts: Workout[]; sleep?: unknown[] };
+type Diag={type:string;ok:boolean;status?:number;count:number;error?:string};
+type Data = { source: string; daily: Day[]; workouts: Workout[]; sleep?: unknown[]; diagnostics?: Diag[]; error?: string; message?: string };
 const avg = (a: (number|undefined)[]) => { const v=a.filter((x):x is number=>typeof x==='number'&&x>0); return v.length? v.reduce((s,x)=>s+x,0)/v.length : undefined; };
 const fmt=(v?:number,d=0)=>v===undefined?'—':v.toLocaleString('en-IN',{maximumFractionDigits:d,minimumFractionDigits:d});
 
@@ -15,7 +16,7 @@ function Bars({data,k,orange}:{data:Day[];k:keyof Day;orange?:boolean}){
 
 export default function Dashboard({configured,signedIn}:{configured:boolean;signedIn:boolean}){
   const [data,setData]=useState<Data|null>(null); const [msg,setMsg]=useState('');
-  useEffect(()=>{ if(signedIn){ fetch('/api/health').then(r=>r.json()).then(setData).catch(()=>setMsg('Could not load Google Health data.')); } },[signedIn]);
+  useEffect(()=>{ if(signedIn){ fetch('/api/health').then(async r=>{const j=await r.json().catch(()=>({})); if(!r.ok) setMsg('Health API error: '+(j.message||j.error||r.status)+' — try Sign out, then sign in again.'); setData(j);}).catch(()=>setMsg('Could not load Google Health data.')); } },[signedIn]);
   const daily=data?.daily||[]; const last=daily[daily.length-1];
   const stats=useMemo(()=>{
     const last7=daily.slice(-7), prev7=daily.slice(-14,-7);
@@ -63,7 +64,7 @@ export default function Dashboard({configured,signedIn}:{configured:boolean;sign
 
     {!has&&<section className="card" style={{marginBottom:16}}><span className="badge">{data?.source==='takeout'?'Takeout':'No live data yet'}</span>
       <h2 style={{margin:'12px 0 8px'}}>{configured?'Connect Google Health to see your real insights':'Almost there — OAuth credentials not added yet'}</h2>
-      <p className="note">This dashboard never shows sample health numbers as if they were yours. {configured?'Sign in with the allowed Google account, or import a Takeout ZIP below.':'Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_SECRET in Vercel, add the redirect URI from the README in Google Cloud, then redeploy. Meanwhile, the Takeout importer works right now.'}</p>
+      <p className="note">This dashboard never shows sample health numbers as if they were yours. {signedIn?'You are signed in, but no health points came back yet. Check Connection diagnostics below, then Sign out and sign in again to re-consent to health scopes.':configured?'Sign in with the allowed Google account, or import a Takeout ZIP below.':'Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_SECRET in Vercel, add the redirect URI from the README in Google Cloud, then redeploy. Meanwhile, the Takeout importer works right now.'}</p>
       {msg&&<p className="note"><b>{msg}</b></p>}</section>}
 
     <div className="grid">
@@ -116,6 +117,10 @@ export default function Dashboard({configured,signedIn}:{configured:boolean;sign
         <tbody>{[...data.workouts].slice(-12).reverse().map((w,i)=><tr key={i}><td>{w.date}</td><td>{w.type}</td><td>{w.minutes?`${w.minutes} min`:'—'}</td><td>{w.distanceKm?`${fmt(w.distanceKm,1)} km`:'—'}</td><td>{fmt(w.calories)}</td></tr>)}</tbody></table>
         :<p className="note">No workouts loaded yet.</p>}</section>
     </div>
+    {signedIn&&data?.diagnostics&&<section className="card span12" style={{marginTop:16}}><h2>Connection diagnostics</h2>
+      <p className="note">Per data type from Google Health API (no tokens shown). If a type shows an error, sign out and sign in again to re-consent.</p>
+      <table><thead><tr><th>Data type</th><th>Status</th><th>Points</th><th>Detail</th></tr></thead>
+      <tbody>{data.diagnostics.map((d,i)=><tr key={i}><td>{d.type}</td><td>{d.ok?'OK':'Error'}</td><td>{d.count}</td><td>{d.error||''}</td></tr>)}</tbody></table></section>}
     <p className="footer">Private dashboard for Manjunath. Data source: {data?.source||'not connected'}. Google Health API scopes are read-only; only the allowed email can sign in.</p>
   </main>;
 }
