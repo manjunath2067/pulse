@@ -35,7 +35,10 @@ export async function POST(req: NextRequest) {
     message: 'Set INGEST_TOKEN in Vercel env vars, then redeploy.' }, { status: 503 });
   const given = req.headers.get('x-ingest-token') || (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (given !== expected) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  let body: any; try { body = await req.json(); } catch { return NextResponse.json({ error: 'invalid-json' }, { status: 400 }); }
+  let body: any;
+  // Read as text first: Shortcut File body may not carry a JSON content-type.
+  try { body = JSON.parse((await req.text()).trim()); }
+  catch { return NextResponse.json({ error: 'invalid-json' }, { status: 400 }); }
   try {
     const parsed = parseHealthAutoExport(body);
     if (!parsed.daily.length && !parsed.workouts.length)

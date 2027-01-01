@@ -127,11 +127,37 @@ const HAE_AVG: Record<string, string> = { resting_heart_rate: 'restingHr', heart
   respiratory_rate: 'respiratoryRate', vo2_max: 'vo2Max', walking_speed: 'walkingSpeedKmh', walking_step_length: 'stepLengthCm',
   walking_asymmetry_percentage: 'asymmetryPct' };
 const HAE_SET: Record<string, string> = { weight_body_mass: 'weightKg', body_fat_percentage: 'bodyFatPct', blood_glucose: 'bloodGlucose' };
+// Shortcut JSON quotes numbers as strings (so empty metrics stay valid JSON:
+// "hrv":"" instead of "hrv":). Coerce numeric strings, drop blank/invalid.
+const num = (v: any): number | undefined => {
+  if (typeof v === 'number') return isFinite(v) ? v : undefined;
+  if (typeof v === 'string') { const s = v.trim().replace(/,/g, ''); if (!s) return undefined;
+    const n = Number(s); return isFinite(n) ? n : undefined; }
+  return undefined;
+};
+function cleanRecord<T extends Record<string, any>>(o: any): T | null {
+  if (!o || typeof o !== 'object') return null;
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(o)) {
+    if (k === 'date' || k === 'type' || k === 'start' || k === 'end') { if (typeof v === 'string' && v.trim()) out[k] = v.trim(); continue; }
+    if (typeof v === 'boolean') { out[k] = v; continue; }
+    const n = num(v); if (n !== undefined) out[k] = n;
+  }
+  return out as T;
+}
 export function parseHealthAutoExport(json: any): AppleData {
   const root = json?.data || json || {};
   // Also accept our own aggregate shape {daily,workouts,sleep} (Shortcut-friendly)
-  if (Array.isArray(root.daily)) return { source: 'apple-health', daily: root.daily, workouts: root.workouts || [],
-    sleep: root.sleep || [], heightCm: root.heightCm, importedAt: new Date().toISOString(), via: 'shortcut-json' };
+  if (Array.isArray(root.daily)) {
+    const daily = root.daily.map((d: any) => cleanRecord<AppleDay>(d))
+      .filter((d: AppleDay | null): d is AppleDay => Boolean(d?.date && /^\d{4}-\d{2}-\d{2}/.test(d.date) && Object.keys(d).length > 1));
+    const workouts = (Array.isArray(root.workouts) ? root.workouts : []).map((w: any) => cleanRecord<AppleWorkout>(w))
+      .filter((w: AppleWorkout | null): w is AppleWorkout => Boolean(w?.date && w?.type));
+    const sleep = (Array.isArray(root.sleep) ? root.sleep : []).map((s: any) => cleanRecord<AppleSleep>(s))
+      .filter((s: AppleSleep | null): s is AppleSleep => Boolean(s?.date));
+    return { source: 'apple-health', daily, workouts, sleep, heightCm: num(root.heightCm),
+      importedAt: new Date().toISOString(), via: 'shortcut-json' };
+  }
   const days = makeDays(); const sleep: AppleSleep[] = []; let heightCm: number | undefined;
   for (const metric of root.metrics || []) {
     const name = String(metric.name || ''); const units = String(metric.units || '');
@@ -150,7 +176,7 @@ export function parseHealthAutoExport(json: any): AppleData {
       if (name === 'heart_rate') { if (pt.Avg) days.set(date, 'hrAvg', Math.round(pt.Avg));
         if (pt.Min) days.set(date, 'hrMin', Math.round(pt.Min)); if (pt.Max) days.set(date, 'hrMax', Math.round(pt.Max)); continue; }
       if (name === 'height') { const q = pt.qty; if (q) heightCm = units === 'in' ? q * 2.54 : units === 'm' ? q * 100 : q; continue; }
-      let v = pt.qty ?? pt.Avg; if (typeof v !== 'number') continue;
+      let v = num(pt.qty ?? pt.Avg); if (v === undefined) continue;
       if (name.includes('distance') && units === 'mi') v *= 1.60934;
       if (name === 'dietary_water' && (units === 'L' || units === 'l')) v *= 1000;
       if (name === 'weight_body_mass' && units === 'lb') v *= 0.453592;
