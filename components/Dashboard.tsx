@@ -80,7 +80,7 @@ function MacroBar({ label, grams, kcalPerG, totalKcal, color }: { label: string;
 export default function Dashboard({ configured, signedIn }: { configured: boolean; signedIn: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [msg, setMsg] = useState('');
-  const [insight, setInsight] = useState<(Insight & { configured?: boolean; note?: string }) | null>(null);
+  const [insight, setInsight] = useState<(Insight & { configured?: boolean; note?: string; reason?: string }) | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [tab, setTab] = useState('home');
@@ -233,12 +233,28 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
 
   useEffect(() => {
     if (!aggregates) return;
-    const cacheKey = 'pulse-insight-' + (aggregates.date || '') + '-' + aggregates.recovery + '-' + aggregates.strain
+    // v2 key: pre-v2 entries may hold a cached rule-based fallback — ignore them.
+    // Only AI successes are cached (12h); a fallback is never stored, so every
+    // page load / Refresh retries the AI instead of replaying the fallback.
+    const cacheKey = 'pulse-insight-v2-' + (aggregates.date || '') + '-' + aggregates.recovery + '-' + aggregates.strain
       + '-' + Math.round(aggregates.monthlyRunKm || 0) + '-' + Math.round((aggregates.longestRunKm || 0) * 10);
-    try { const c = localStorage.getItem(cacheKey); if (c) { setInsight(JSON.parse(c)); return; } } catch {}
+    try {
+      const c = localStorage.getItem(cacheKey);
+      if (c) {
+        const parsed = JSON.parse(c);
+        if (parsed?.insight?.source === 'ai' && Date.now() - (parsed.at || 0) < 12 * 60 * 60 * 1000) { setInsight(parsed.insight); return; }
+        localStorage.removeItem(cacheKey);
+      }
+    } catch {}
     setAiLoading(true);
     fetch('/api/insights', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aggregates }) })
-      .then(r => r.json()).then(j => { setInsight(j); try { localStorage.setItem(cacheKey, JSON.stringify(j)); } catch {} })
+      .then(r => r.json()).then(j => {
+        setInsight(j);
+        try {
+          if (j?.source === 'ai') localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), insight: j }));
+          else localStorage.removeItem(cacheKey);
+        } catch {}
+      })
       .catch(() => {}).finally(() => setAiLoading(false));
   }, [aggregates]);
 

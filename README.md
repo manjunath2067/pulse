@@ -66,11 +66,17 @@ only in Vercel env vars — never commit `.env*` files.
 
 ## AI coach (OpenRouter, optional)
 Add `OPENROUTER_API_KEY` in Vercel → pulse-voij → Settings → Environment
-Variables (Production), then redeploy. The server calls OpenRouter
-(`openrouter/free` auto-router by default; override with `OPENROUTER_MODEL`)
-with **aggregate metrics only** — no name, email or raw records. Insights are
-cached per day; without a key (or if the model fails) the dashboard shows
-rule-based insights instead. Only the signed-in owner can trigger AI calls.
+Variables (Production), then redeploy. The server calls OpenRouter with
+**aggregate metrics only** — no name, email or raw records. It tries free
+models in order (`openrouter/free` router, then Gemma 4 31B/26B `:free`, then
+Nemotron 3 Ultra `:free`; override the head of the list with `OPENROUTER_MODEL`
+or the whole list with comma-separated `OPENROUTER_MODELS`), with one retry
+pass for transient failures — free pools commonly return 429 when the upstream
+provider is full, even under your own quota (20 req/min, 50 req/day free).
+Only AI successes are cached (12h, server + browser); a rule-based fallback is
+never cached, so Refresh always retries the AI, and the coach card names the
+failure reason (rate-limit / auth / timeout / …). Only the signed-in owner can
+trigger AI calls.
 
 ## Design
 Bevel-inspired premium UI: dark-first glass cards, Recovery / Strain / Sleep
