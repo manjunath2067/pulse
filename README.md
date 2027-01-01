@@ -24,7 +24,13 @@ running goals, workouts and AI/rule-based coach insights.
    - `googlehealth.activity_and_fitness.readonly`
    - `googlehealth.health_metrics_and_measurements.readonly`
    - `googlehealth.sleep.readonly`
-2. **Apple Health** via signed iOS Shortcut “Pulse Sync v6” (14 metrics) POSTing daily aggregates to `/api/ingest/apple-health` (token header). No ZIP import UI — removed 2027-01-01 at owner's request.
+2. **Google Health via Apple Health sync** for food/water/walking metrics:
+   these are logged mainly in Google Health and received by Apple Health
+   (Apple mostly receives the data). The signed iOS Shortcut “Pulse Sync v6”
+   (14 metrics) reads that Apple Health copy and POSTs daily aggregates to
+   `/api/ingest/apple-health` (token header), because the Google Health API
+   has no nutrition read scope. No ZIP import UI — removed 2027-01-01 at
+   owner's request.
 
 Only the email in `ALLOWED_EMAIL` may sign in. No sample health data is ever
 shown as real — without credentials the app shows a setup/empty state.
@@ -129,19 +135,23 @@ Daily rollups: steps, distance, active-energy-burned, total-calories, floors,
 heart-rate (avg/min/max), active-minutes, active-zone-minutes, altitude,
 sedentary-period. (heart-rate/active-minutes/total-calories dailyRollUp is
 capped at 14-day ranges by Google — fetched in 14-day chunks. nutrition-log/
-hydration-log are not fetched: no nutrition read scope; Apple supplies food/water.) Daily summaries: resting HR, HRV,
+hydration-log are not fetched: no nutrition read scope; food/water come from
+Google Health via the synced Apple Health copy read by the Shortcut.) Daily summaries: resting HR, HRV,
 SpO2, respiratory rate, sleep temperature derivations, VO2 max. Samples:
 weight, height, body-fat, blood-glucose, oxygen-saturation. Sessions: sleep
 (stages/efficiency/awakenings), exercise (kcal, distance, elevation, pace,
 avg HR, cadence/stride when present). Each type is reported in the on-page
 Connection diagnostics; a type returning 0 points or an error never breaks
 the rest. Note: the Google Health API currently exposes no nutrition
-*read* scope (only `googlehealth.nutrition.writeonly`), so food/water may
-return errors/empty until Google adds one.
+*read* scope (only `googlehealth.nutrition.writeonly`), so food/water —
+logged mainly in Google Health — are read from the copy synced into
+Apple Health until Google adds a nutrition read scope.
 
-## Apple Health (automatic — no daily manual export)
+## Apple Health copy (automatic — no daily manual export)
 
-Apple has no web API. Pulse supports, in priority order:
+Apple mostly receives this data: food/water are logged mainly in Google
+Health and sync into Apple Health, and Apple has no web API, so the
+Shortcut reads the Apple Health copy. Pulse supports, in priority order:
 
 1. **Pulse Sync v6 Shortcut + Personal Automation (automatic daily,
    recommended).** Set `INGEST_TOKEN` (long random string) in Vercel env,
@@ -151,7 +161,7 @@ Apple has no web API. Pulse supports, in priority order:
    `Pulse Sync v6.shortcut` file, paste the token at the import prompt, run
    once tapping **Always Allow** on every Health/network prompt, then add a
    Personal Automation: Time of Day 7:00 AM daily, Run Immediately, Run
-   Shortcut → Pulse Sync v6. v6 posts one metric per POST (14 proven Apple metrics:
+   Shortcut → Pulse Sync v6. v6 posts one metric per POST (14 proven metrics read from the Apple Health copy:
    steps, distance, active calories, floors, resting HR, weight, heart
    rate, food, water, protein, carbs, fat, sleep, walking speed) to
    `https://pulse-voij.vercel.app/api/ingest/apple-health` with header
@@ -178,9 +188,10 @@ Health data is never stored on GitHub. Apple + Google data merge in the UI (`lib
 distance, calories and floors prefer Google Health calendar-day dailyRollUp
 values (already reconciled across connected devices server-side); the Apple
 Shortcut's rolling last-24h aggregates only fill days Google has nothing
-for, with the winning steps source labelled per day. Apple is preferred for
-food, water and walking metrics (Google Health API has no nutrition read
-scope). "28 days" totals use a true 28-calendar-day window ending today
+for, with the winning steps source labelled per day. The Apple Health copy
+is preferred for food, water and walking metrics — food/water originate
+mainly in Google Health and sync into Apple Health, and the Google Health
+API has no nutrition read scope, so the Shortcut reads the Apple copy. "28 days" totals use a true 28-calendar-day window ending today
 (IST). Workouts deduped across sources:
 same type + start within 10 min (or overlapping interval) merges into one
 entry, keeping the richer record (HR/steps/elevation/AZM) and Google/Fitbit

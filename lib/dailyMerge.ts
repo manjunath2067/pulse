@@ -13,8 +13,11 @@
 //    fallback for days Google has nothing for — never an overwrite, and
 //    never max() either, since the rolling window can legitimately exceed
 //    today's calendar-day count by including yesterday evening.
-// 3. Apple wins only for fields Google cannot supply (food, macros, water,
-//    walking metrics). Floors moved to Google-wins in this audit: Google
+// 3. The Apple copy wins only for fields the Google Health API cannot
+//    return directly (food, macros, water, walking metrics). Food/water
+//    are logged mainly in Google Health and received by Apple Health;
+//    the Shortcut reads that Apple copy because the API has no nutrition
+//    read scope. Floors moved to Google-wins in this audit: Google
 //    dailyRollUp provides calendar-day floors, the Shortcut value is rolling.
 // 4. Duplicate dates inside one source collapse by max for cumulative
 //    fields (guards against overlapping fetch chunks), never by summing.

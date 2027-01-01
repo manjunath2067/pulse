@@ -104,8 +104,9 @@ export async function fetchHealth(sessionIn:Session){
  zoneMin.forEach(p=>{const f=num(p,['activeZoneMinutes.sumInFatBurnHeartZone'])||0,c=num(p,['activeZoneMinutes.sumInCardioHeartZone'])||0,pk=num(p,['activeZoneMinutes.sumInPeakHeartZone'])||0;
    if(f+c+pk>0){set(rd(p),'zoneMinutes',f+c+pk);set(rd(p),'zoneFatBurn',f);set(rd(p),'zoneCardio',c);set(rd(p),'zonePeak',pk);}});
  // nutrition-log / hydration-log intentionally not fetched: Google Health API
- // exposes no nutrition read scope (403), and Apple Health Shortcut supplies
- // food, macros and water instead.
+ // exposes no nutrition read scope (403). Food/water are logged mainly in
+ // Google Health, sync into Apple Health, and the Shortcut reads that Apple
+ // copy for food, macros and water instead.
  altitude.forEach(p=>{const mm=num(p,['altitude.gainMillimetersSum']);set(rd(p),'elevationGainM',mm!==undefined?mm/1000:undefined);});
  sedentary.forEach(p=>set(rd(p),'sedentaryMinutes',durMin(p.sedentaryPeriod?.durationSum)));
  rhr.forEach(p=>set(day(p.dailyRestingHeartRate?.date),'restingHr',num(p,['dailyRestingHeartRate.beatsPerMinute'])));

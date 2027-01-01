@@ -718,8 +718,9 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
         <Spark data={daily} k="weightKg" color="#fb923c" /></section>
 
       <section className="card bioCard span8" style={{ '--accent': '#fbbf24' } as React.CSSProperties}>
-        <BioHead icon="food" title={<>Nutrition · today · <AppleIcon /> Apple Health</>}
+        <BioHead icon="food" title="Nutrition · today"
           chip={today?.proteinG ? `Protein ${fmt(today.proteinG)} g` : undefined} />
+        <p className="note bioContext">Source: Google Health via Apple Health sync — food is logged mainly in Google Health and received by Apple Health; the Pulse Sync shortcut reads that Apple copy because the Google Health API has no nutrition read scope.</p>
         {today?.foodKcal ? (() => {
           const pK = (today.proteinG || 0) * 4, cK = (today.carbsG || 0) * 4, fK = (today.fatG || 0) * 9;
           const mk = pK + cK + fK;
@@ -746,11 +747,12 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
               </div>
             </div>
           </div>;
-        })() : <><div className="big">—</div><p className="note">No food log yet today. Food and water sync automatically from Apple Health (Pulse Sync shortcut).</p></>}
+        })() : <><div className="big">—</div><p className="note">No food log yet today. Log food in Google Health — it syncs to Apple Health, and the Pulse Sync shortcut reads that copy into Pulse.</p></>}
         <Spark data={daily} k="foodKcal" color="#fbbf24" /></section>
 
       <section className="card bioCard span4" style={{ '--accent': '#38bdf8' } as React.CSSProperties}>
         <BioHead icon="drop" title="Hydration · today" chip={today?.waterMl ? `${Math.round(today.waterMl / 3000 * 100)}% of guide` : undefined} />
+        <p className="note bioContext">Source: Google Health via Apple Health sync (Shortcut reads the Apple copy).</p>
         {today?.waterMl ? <>
           <div className="big">{fmt(today.waterMl / 1000, 1)}<span className="unit">L</span></div>
           <div className="glasses" role="img" aria-label={`${fmt(today.waterMl / 1000, 1)} litres of about 3 litre daily guide`}>
@@ -760,11 +762,12 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
             })}
           </div>
           <p className="note">of ~3 L daily guide · {fmt(Math.max(0, 3000 - today.waterMl))} ml to go</p>
-        </> : <><div className="big">—</div><p className="note">No water log yet — Apple Health sync fills this.</p></>}
+        </> : <><div className="big">—</div><p className="note">No water log yet — log water in Google Health; it reaches Pulse via the Apple Health copy.</p></>}
         <Spark data={daily} k="waterMl" color="#38bdf8" /></section>
 
       {(today?.walkingSpeedKmh || today?.stepLengthCm || today?.asymmetryPct) ? <section className="card bioCard span4" style={{ '--accent': '#34d399' } as React.CSSProperties}>
-        <BioHead icon="walk" title={<>Walking metrics · <AppleIcon /> Apple Health</>} />
+        <BioHead icon="walk" title="Walking metrics" />
+        <p className="note bioContext">Source: Google Health via Apple Health sync (Shortcut reads the Apple copy).</p>
         <div className="tileGrid">
           <BioTile label="Walking speed" value={today?.walkingSpeedKmh ? `${fmt(today.walkingSpeedKmh, 1)} km/h` : '—'}>
             <MiniSpark data={daily} k="walkingSpeedKmh" color="#34d399" />
@@ -796,7 +799,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       </details>;
     })()}
 
-    <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}{apple ? <> · <AppleIcon /> Apple Health synced{appleSyncAt ? ' ' + new Date(appleSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}</> : ''}. Google Health auto-refreshes every 30 minutes while this page is open. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Scores are transparent estimates, not medical advice.</p>
+    <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}{apple ? <> · <AppleIcon /> Apple Health copy synced{appleSyncAt ? ' ' + new Date(appleSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}</> : ''}. Google Health auto-refreshes every 30 minutes while this page is open. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Scores are transparent estimates, not medical advice.</p>
 
     <nav className="bottomNav" aria-label="Sections">
       {nav.map(([id, icon, label]) => <button key={id} className={tab === id ? 'navBtn active' : 'navBtn'} aria-current={tab === id ? 'true' : undefined} onClick={() => go(id)}>
