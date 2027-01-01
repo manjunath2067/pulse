@@ -115,23 +115,22 @@ return errors/empty until Google adds one.
 
 Apple has no web API. Pulse supports, in priority order:
 
-1. **Pulse Sync v5 Shortcut + Personal Automation (automatic daily,
+1. **Pulse Sync v6 Shortcut + Personal Automation (automatic daily,
    recommended).** Set `INGEST_TOKEN` (long random string) in Vercel env,
    redeploy. On iPhone: Settings → Apps → Shortcuts → Advanced → turn ON
    **Allow Sharing Large Amounts of Data** (otherwise iOS blocks the sync:
    "trying to share N Health items, which is not allowed"). Add the signed
-   `Pulse Sync v5.shortcut` file, paste the token at the import prompt, run
+   `Pulse Sync v6.shortcut` file, paste the token at the import prompt, run
    once tapping **Always Allow** on every Health/network prompt, then add a
    Personal Automation: Time of Day 7:00 AM daily, Run Immediately, Run
-   Shortcut → Pulse Sync v5. v5 posts one metric per POST (20 metrics:
+   Shortcut → Pulse Sync v6. v6 posts one metric per POST (14 proven Apple metrics:
    steps, distance, active calories, floors, resting HR, weight, heart
-   rate, food, water, protein, carbs, fat, sleep, walking speed, step
-   length, respiratory rate, body fat, then known-empty blood oxygen,
-   exercise minutes, HRV last) to
+   rate, food, water, protein, carbs, fat, sleep, walking speed) to
    `https://pulse-voij.vercel.app/api/ingest/apple-health` with header
-   `x-ingest-token`. Find Health Samples halts on an empty type, so a
-   "No Samples Found" dialog for the last three is expected and harmless —
-   everything before them already synced. The token in the distributed
+   `x-ingest-token`. Walking step length, respiratory rate, body fat,
+   blood oxygen, exercise minutes and HRV were empty in Apple Health
+   (Find Health Samples halts on empty) and are removed from v6 —
+   Google Health supplies them, so no "No Samples Found" dialog. The token in the distributed
    file is a placeholder replaced at import.
 2. **Health Auto Export app automation** — point its REST API export at the
    same endpoint with the same token header; HAE JSON is auto-detected
