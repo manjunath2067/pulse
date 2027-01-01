@@ -24,7 +24,7 @@ running goals, workouts and AI/rule-based coach insights.
    - `googlehealth.activity_and_fitness.readonly`
    - `googlehealth.health_metrics_and_measurements.readonly`
    - `googlehealth.sleep.readonly`
-2. **Google Takeout ZIP importer** (browser-side fallback/history; nothing uploaded).
+2. **Apple Health** via signed iOS Shortcut “Pulse Sync v6” (14 metrics) POSTing daily aggregates to `/api/ingest/apple-health` (token header). No ZIP import UI — removed 2027-01-01 at owner's request.
 
 Only the email in `ALLOWED_EMAIL` may sign in. No sample health data is ever
 shown as real — without credentials the app shows a setup/empty state.
@@ -100,8 +100,10 @@ inputs (e.g. intraday HR) differ.
 ## Data types fetched
 
 Daily rollups: steps, distance, active-energy-burned, total-calories, floors,
-heart-rate (avg/min/max), active-minutes, active-zone-minutes, nutrition-log,
-hydration-log, altitude, sedentary-period. Daily summaries: resting HR, HRV,
+heart-rate (avg/min/max), active-minutes, active-zone-minutes, altitude,
+sedentary-period. (heart-rate/active-minutes/total-calories dailyRollUp is
+capped at 14-day ranges by Google — fetched in 14-day chunks. nutrition-log/
+hydration-log are not fetched: no nutrition read scope; Apple supplies food/water.) Daily summaries: resting HR, HRV,
 SpO2, respiratory rate, sleep temperature derivations, VO2 max. Samples:
 weight, height, body-fat, blood-glucose, oxygen-saturation. Sessions: sleep
 (stages/efficiency/awakenings), exercise (kcal, distance, elevation, pace,

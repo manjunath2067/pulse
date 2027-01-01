@@ -1,8 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import JSZip from 'jszip';
 import type { Insight } from '@/lib/insights';
-import { parseAppleExportXml, parseHealthAutoExport, type AppleData } from '@/lib/appleHealth';
+import type { AppleData } from '@/lib/appleHealth';
 
 type Day = { date: string; steps?: number; distanceKm?: number; calories?: number; totalCalories?: number; floors?: number;
   restingHr?: number; hrv?: number; nonRemHr?: number; spo2?: number; spo2Low?: number; weightKg?: number; bodyFatPct?: number;
@@ -63,6 +62,16 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
   return <div className="stat"><div className="label">{label}</div><div className="statValue">{value}</div>{note && <p className="note">{note}</p>}</div>;
 }
 
+
+function MacroBar({ label, grams, kcalPerG, totalKcal, color }: { label: string; grams?: number; kcalPerG: number; totalKcal: number; color: string }) {
+  const kcal = (grams || 0) * kcalPerG;
+  const pct = totalKcal > 0 ? Math.round(kcal / totalKcal * 100) : 0;
+  return <div className="macroRow">
+    <div className="macroHead"><span>{label}</span><span><b>{fmt(grams)} g</b> · {fmt(kcal)} kcal · {pct}%</span></div>
+    <div className="progress macro"><i style={{ width: `${Math.min(100, pct)}%`, background: color }} /></div>
+  </div>;
+}
+
 export default function Dashboard({ configured, signedIn }: { configured: boolean; signedIn: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [msg, setMsg] = useState('');
@@ -71,11 +80,11 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [tab, setTab] = useState('home');
   const [apple, setApple] = useState<AppleData | null>(null);
-  const [appleMsg, setAppleMsg] = useState('');
+  const [appleSyncAt, setAppleSyncAt] = useState<string | null>(null);
   useEffect(() => { try { const c = localStorage.getItem('pulse-apple'); if (c) setApple(JSON.parse(c)); } catch {} }, []);
   useEffect(() => { if (signedIn) fetch('/api/ingest/apple-health').then(r => r.json()).then(j => {
     if (j?.data?.daily?.length) { setApple(j.data); try { localStorage.setItem('pulse-apple', JSON.stringify(j.data)); } catch {}
-      setAppleMsg(`Apple Health synced automatically · last ${new Date(j.storedAt).toLocaleString('en-IN')} · storage: ${j.persistence === 'kv' ? 'durable (KV)' : 'server memory + this browser cache'}`); }
+      setAppleSyncAt(j.storedAt || new Date().toISOString()); }
   }).catch(() => {}); }, [signedIn]);
   useEffect(() => { const t = localStorage.getItem('pulse-theme'); if (t === 'light' || t === 'dark') setTheme(t); }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('pulse-theme', theme); }, [theme]);
@@ -209,58 +218,12 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       .catch(() => {}).finally(() => setAiLoading(false));
   }, [aggregates]);
 
-  async function importTakeout(file: File) {
-    setMsg('Reading Takeout ZIP in your browser…');
-    try {
-      const zip = await JSZip.loadAsync(file); const byDay = new Map<string, Day>(); const workouts: Workout[] = [];
-      const get = (date: string) => { const o = byDay.get(date) || { date }; byDay.set(date, o); return o; };
-      for (const entry of Object.values(zip.files)) {
-        if (entry.dir || !/\.(json|csv)$/i.test(entry.name)) continue;
-        const text = await entry.async('text'); const lower = entry.name.toLowerCase();
-        if (lower.endsWith('.json')) {
-          try {
-            const j = JSON.parse(text); const arr = Array.isArray(j) ? j : (j.dataPoints || j.activities || []);
-            for (const p of arr) {
-              const date = String(p.date || p.startTime || p.start_time || p.interval?.startTime || '').slice(0, 10);
-              if (!/^\d{4}-/.test(date)) continue; const d = get(date);
-              if (lower.includes('step')) d.steps = (d.steps || 0) + (p.count || p.steps || p.value || 0);
-              if (lower.includes('weight')) d.weightKg = p.kilograms || (p.grams ? p.grams / 1000 : undefined) || d.weightKg;
-              if (lower.includes('sleep')) d.sleepHours = p.hours || (p.minutes ? p.minutes / 60 : d.sleepHours);
-              if (lower.includes('exercise') || lower.includes('activit')) workouts.push({ date, type: p.exerciseType || p.activityType || 'Workout', minutes: p.minutes, distanceKm: p.distanceKm });
-            }
-          } catch {}
-        }
-      }
-      const imported = { source: 'takeout', daily: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)), workouts };
-      if (!imported.daily.length) { setMsg('No recognisable daily health records found in that ZIP. Try a Google Takeout export including Google Health / Fitbit.'); return; }
-      setData(imported); setMsg(`Imported ${imported.daily.length} days from Takeout. Nothing was uploaded.`);
-    } catch { setMsg('That ZIP could not be read.'); }
-  }
-
-  async function importApple(file: File) {
-    setAppleMsg('Reading Apple Health file in your browser…');
-    try {
-      let parsed: AppleData;
-      if (/\.zip$/i.test(file.name)) {
-        const zip = await JSZip.loadAsync(file);
-        const entry = Object.values(zip.files).find(f => /export\.xml$/i.test(f.name)) ||
-          Object.values(zip.files).find(f => /\.json$/i.test(f.name));
-        if (!entry) { setAppleMsg('No export.xml found in that ZIP. Use Health app → profile → Export All Health Data.'); return; }
-        const text = await entry.async('text');
-        parsed = /\.json$/i.test(entry.name) ? parseHealthAutoExport(JSON.parse(text)) : parseAppleExportXml(text);
-      } else if (/\.json$/i.test(file.name)) parsed = parseHealthAutoExport(JSON.parse(await file.text()));
-      else parsed = parseAppleExportXml(await file.text());
-      if (!parsed.daily.length) { setAppleMsg('No recognisable Apple Health records found.'); return; }
-      setApple(parsed); try { localStorage.setItem('pulse-apple', JSON.stringify(parsed)); } catch {}
-      setAppleMsg(`Apple Health backfill imported: ${parsed.daily.length} days, ${parsed.workouts.length} workouts, ${parsed.sleep.length} sleep nights. Stored only in this browser.`);
-    } catch { setAppleMsg('That file could not be read. Large exports can take a minute — try again.'); }
-  }
   const now = new Date();
   const greeting = now.getHours() < 12 ? 'Good morning' : now.getHours() < 17 ? 'Good afternoon' : 'Good evening';
   const todayLabel = now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
   const bmi = stats.weight && merged.heightCm ? stats.weight / (((merged.heightCm || 0) / 100) ** 2) : undefined;
   const signed = (v: number) => `${v >= 0 ? '+' : ''}${fmt(v, 1)}`;
-  const nav = [['home', '⌂', 'Home'], ['fitness', '🏃', 'Fitness'], ['biology', '♥', 'Biology'], ['journal', '✎', 'Journal']] as const;
+  const nav = [['home', '⌂', 'Home'], ['fitness', '🏃', 'Fitness'], ['biology', '♥', 'Biology']] as const;
   const go = (id: string) => { setTab(id); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 
   return <main className="wrap" id="home">
@@ -278,7 +241,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       <div className="heroText">
         <div className="eyebrow">Today · {todayLabel}</div>
         <h1>{greeting}, Manjunath!</h1>
-        <p className="sub">{has ? (stats.recovery >= 80 ? 'Primed for progress — go for quality today.' : stats.recovery >= 60 ? 'Steady. Build smart, keep it controlled.' : 'Recover first today — easy movement and early sleep.') : 'Recovery, strain and sleep scores from Google Health, with AI coaching and a Takeout importer as fallback.'}</p>
+        <p className="sub">{has ? (stats.recovery >= 80 ? 'Primed for progress — go for quality today.' : stats.recovery >= 60 ? 'Steady. Build smart, keep it controlled.' : 'Recover first today — easy movement and early sleep.') : 'Recovery, strain and sleep scores from Google Health, with AI coaching.'}</p>
       </div>
       <div className="rings">
         <Ring label="Strain" value={stats.strain} has={has} color="#fb923c" sub={has ? `${fmt(stats.load7)} min this week` : '—'} />
@@ -312,9 +275,9 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     </section>
 
     {!has && <section className="card notice">
-      <span className="badge">{data?.source === 'takeout' ? 'Takeout' : 'No live data yet'}</span>
+      <span className="badge">{'No live data yet'}</span>
       <h2>{configured ? 'Connect Google Health to see your real scores' : 'Almost there — OAuth credentials not added yet'}</h2>
-      <p className="note">This dashboard never shows sample health numbers as if they were yours. {signedIn ? 'You are signed in, but no health points came back yet. Check Connection diagnostics below, then Sign out and sign in again to re-consent.' : configured ? 'Sign in with the allowed Google account, or import a Takeout ZIP below.' : 'Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_SECRET in Vercel, add the redirect URI from the README in Google Cloud, then redeploy.'}</p>
+      <p className="note">This dashboard never shows sample health numbers as if they were yours. {signedIn ? 'You are signed in, but no health points came back yet. Check Connection diagnostics below, then Sign out and sign in again to re-consent.' : configured ? 'Sign in with the allowed Google account, ' : 'Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_SECRET in Vercel, add the redirect URI from the README in Google Cloud, then redeploy.'}</p>
       {msg && <p className="note"><b>{msg}</b></p>}
     </section>}
 
@@ -456,12 +419,17 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
           {bmi ? ` BMI ${fmt(bmi, 1)} (height ${fmt(merged.heightCm)} cm).` : ''}{today?.bodyFatPct ? ` Body fat ${fmt(today.bodyFatPct, 1)}%.` : ''}</p>
         <Spark data={daily} k="weightKg" color="#fb923c" /></section>
 
-      <section className="card span4"><div className="label">Nutrition · today</div>
+      <section className="card span8"><div className="label">Nutrition · today · Apple Health</div>
         {today?.foodKcal ? <>
-          <div className="big">{fmt(today.foodKcal)}<span className="unit"> kcal</span></div>
-          <p className="note">Protein {fmt(today.proteinG)} g · Carbs {fmt(today.carbsG)} g · Fat {fmt(today.fatG)} g
-            {today.fiberG ? ` · Fiber ${fmt(today.fiberG)} g` : ''}{today.sugarG ? ` · Sugar ${fmt(today.sugarG)} g` : ''}</p>
-        </> : <><div className="big">—</div><p className="note">No food log yet. Connect Apple Health below (automatic Shortcut sync) — food/water come from Apple, since Google Health API has no nutrition read scope.</p></>}
+          <div className="big">{fmt(today.foodKcal)}<span className="unit"> kcal eaten</span></div>
+          {(() => { const mk = (today.proteinG || 0) * 4 + (today.carbsG || 0) * 4 + (today.fatG || 0) * 9; return <>
+            <MacroBar label="Protein" grams={today.proteinG} kcalPerG={4} totalKcal={mk} color="linear-gradient(90deg,#34d399,#38bdf8)" />
+            <MacroBar label="Carbs" grams={today.carbsG} kcalPerG={4} totalKcal={mk} color="linear-gradient(90deg,#fbbf24,#fb923c)" />
+            <MacroBar label="Fat" grams={today.fatG} kcalPerG={9} totalKcal={mk} color="linear-gradient(90deg,#fb7185,#818cf8)" />
+          </>; })()}
+          {(today.fiberG || today.sugarG) ? <p className="note">{today.fiberG ? `Fiber ${fmt(today.fiberG)} g` : ''}{today.fiberG && today.sugarG ? ' · ' : ''}{today.sugarG ? `Sugar ${fmt(today.sugarG)} g` : ''}</p> : null}
+          <p className="note">7-day avg {fmt(avg(daily.slice(-7).map(d => d.foodKcal)))} kcal · protein {fmt(avg(daily.slice(-7).map(d => d.proteinG)))} g/day</p>
+        </> : <><div className="big">—</div><p className="note">No food log yet today. Food and water sync automatically from Apple Health (Pulse Sync shortcut).</p></>}
         <Spark data={daily} k="foodKcal" color="#fbbf24" /></section>
 
       <section className="card span4"><div className="label">Hydration · today</div>
@@ -469,7 +437,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
           <div className="big">{fmt(today.waterMl / 1000, 1)}<span className="unit"> L</span></div>
           <div className="progress green"><i style={{ width: `${Math.min(100, today.waterMl / 3000 * 100)}%` }} /></div>
           <p className="note">of ~3 L daily guide</p>
-        </> : <><div className="big">—</div><p className="note">No water log yet — Apple Health sync below fills this.</p></>}
+        </> : <><div className="big">—</div><p className="note">No water log yet — Apple Health sync fills this.</p></>}
         <Spark data={daily} k="waterMl" color="#38bdf8" /></section>
 
       {(today?.walkingSpeedKmh || today?.stepLengthCm || today?.asymmetryPct) ? <section className="card span4"><div className="label">Walking metrics · Apple Health</div>
@@ -484,39 +452,21 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
         <Spark data={daily} k="bloodGlucose" color="#fb7185" /></section> : null}
     </div>
 
-    <h2 className="sectionTitle" id="journal">Journal</h2>
-    <div className="grid">
-      <section className="card span12"><h2>🍎 Connect Apple Health — automatic daily sync</h2>
-        <p className="note"><b>Recommended (set once, runs daily by itself):</b> an iOS Shortcut + Personal Automation posts your Apple Health aggregates to Pulse every morning. No manual export. Apple has no web API, so this is the automatic path.</p>
-        {appleMsg && <p className="note"><b>{appleMsg}</b></p>}
-        {apple && <p className="note">Apple data present: {apple.daily.length} days · {apple.workouts.length} workouts · via {apple.via} · imported {new Date(apple.importedAt).toLocaleString('en-IN')}. Merged with Google Health (Apple preferred for food, water, floors, walking metrics).</p>}
-        <details className="howScores"><summary>Setup: Shortcut + automation (one-time, ~5 minutes)</summary>
-          <ol className="setupSteps">
-            <li>In Vercel → pulse-voij → Settings → Environment Variables add <code>INGEST_TOKEN</code> = a long random string you invent (Production), then redeploy. Keep it private — it goes only in your Shortcut.</li>
-            <li>iPhone <b>Settings → Apps → Shortcuts → Advanced</b> → turn ON <b>Allow Sharing Large Amounts of Data</b>. Without this iOS blocks the sync (“trying to share N Health items, which is not allowed”) because a day of steps alone is hundreds of samples; Pulse still only receives the daily totals.</li>
-            <li>Add the ready-made <b>Pulse Sync v6</b> shortcut file (signed, 14 proven Apple Health metrics, one POST per metric; step length, respiratory rate, body fat, blood oxygen, exercise minutes and HRV are empty in Apple Health and come from Google Health instead). Paste your <code>INGEST_TOKEN</code> when the import prompt asks, then <b>Add Shortcut</b>. Delete any older Pulse Sync versions.</li>
-            <li>Run <b>Pulse Sync v6</b> once and tap <b>Always Allow</b> on every Health/network prompt. Expect “Steps synced: {'{'}"ok":true…{'}'}” first. No “No Samples Found” dialog should appear — v6 only asks Apple for metrics it actually has; the removed ones (SpO₂, HRV, respiratory rate, exercise minutes, step length, body fat) come from Google Health.</li>
-            <li>Automate: Shortcuts → <b>Automation</b> → <b>+</b> → <b>Time of Day</b> 7:00 AM, Daily → <b>Run Immediately</b> (no confirmation) → action <b>Run Shortcut: Pulse Sync v6</b>. Done — it syncs daily on its own.</li>
-            <li>Alternative: Health Auto Export app automation to the same endpoint (<code>https://pulse-voij.vercel.app/api/ingest/apple-health</code>, header <code>x-ingest-token</code>) — its JSON format is auto-detected.</li>
-          </ol>
-          <p className="note">Persistence: with Vercel KV/Upstash env vars (<code>KV_REST_API_URL</code>/<code>KV_REST_API_TOKEN</code>) aggregates are stored durably and accumulate history server-side. Without KV they live in server memory (lost on redeploy) plus this browser's cache — add the free KV integration in Vercel → Storage for durability. Health data is never put on GitHub.</p>
-        </details>
-        <p className="note"><b>Optional one-time history backfill (not daily):</b> iPhone Health app → profile photo → <b>Export All Health Data</b> → upload the ZIP here once. Parsed in your browser, nothing raw uploaded. Also accepts Health Auto Export JSON.</p>
-        <input type="file" accept=".zip,.xml,.json" onChange={e => e.target.files?.[0] && importApple(e.target.files[0])} />
-      </section>
+    {signedIn && data?.diagnostics && (() => {
+      const errs = data.diagnostics.filter(d => !d.ok);
+      return <details className="card diagnostics">
+        <summary>Connection diagnostics · {data.diagnostics.length - errs.length}/{data.diagnostics.length} data types OK{errs.length ? ` · ${errs.length} error${errs.length > 1 ? 's' : ''}: ${errs.map(d => d.type).join(', ')}` : ' · no errors'}</summary>
+        <p className="note">Per data type from Google Health API (no tokens shown). “OK · 0 points” means Google returned nothing for that type.</p>
+        <div className="diagList">{data.diagnostics.map((d, i) => <div className="diagRow" key={i}>
+          <span className={d.ok ? 'diagOk' : 'diagErr'}>{d.ok ? '✓' : '✗'}</span>
+          <span className="diagType">{d.type}</span>
+          <span className="diagCount">{d.count} pts</span>
+          {d.error && <span className="diagDetail">{d.error}</span>}
+        </div>)}</div>
+      </details>;
+    })()}
 
-      <section className="card span12"><h2>Import Takeout</h2>
-        <p className="note">Google Takeout ZIP (Google Health / Fitbit), processed entirely in your browser — nothing uploaded.</p>
-        <input type="file" accept=".zip" onChange={e => e.target.files?.[0] && importTakeout(e.target.files[0])} />
-        {msg && has && <p className="note">{msg}</p>}</section>
-    </div>
-
-    {signedIn && data?.diagnostics && <section className="card diagnostics"><h2>Connection diagnostics</h2>
-      <p className="note">Per data type from Google Health API (no tokens shown). “OK · 0 points” means Google returned nothing for that type; errors name the exact issue.</p>
-      <div className="tableWrap"><table><thead><tr><th>Data type</th><th>Status</th><th>Points</th><th>Detail</th></tr></thead>
-        <tbody>{data.diagnostics.map((d, i) => <tr key={i}><td>{d.type}</td><td>{d.ok ? 'OK' : 'Error'}</td><td>{d.count}</td><td>{d.error || ''}</td></tr>)}</tbody></table></div></section>}
-
-    <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Scores are transparent estimates, not medical advice.</p>
+    <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}{apple ? ` · 🍎 Apple Health synced${appleSyncAt ? ' ' + new Date(appleSyncAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}` : ''}. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Scores are transparent estimates, not medical advice.</p>
 
     <nav className="bottomNav" aria-label="Sections">
       {nav.map(([id, icon, label]) => <button key={id} className={tab === id ? 'navBtn active' : 'navBtn'} onClick={() => go(id)}>

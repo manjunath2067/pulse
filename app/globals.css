@@ -111,3 +111,44 @@ input[type=file]{width:100%;padding:18px;border:1.5px dashed var(--line);border-
 .monthGoalLine{position:absolute;left:-4px;right:-4px;border-top:2px dashed var(--orange);opacity:.85;pointer-events:none}
 .monthLabel{font-size:12px;font-weight:700;color:var(--faint)}
 .monthLabel.current{color:var(--text)}
+
+/* --- 2027-01-01 cleanup: nutrition macros, collapsed diagnostics, overlap fixes --- */
+.span8{grid-column:span 8}
+@media(max-width:860px){.span8{grid-column:span 12}}
+.big{line-height:1.08;overflow-wrap:break-word}
+.big .unit{white-space:normal}
+.statValue{overflow-wrap:break-word;line-height:1.15}
+.macroRow{margin-top:12px}
+.macroHead{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+.macroHead b{color:var(--text)}
+.progress.macro{height:8px;margin:7px 0 2px}
+.diagnostics{margin-top:16px;padding:18px 24px}
+.diagnostics summary{cursor:pointer;font-weight:800;color:var(--muted);list-style-position:outside}
+.diagnostics summary:hover{color:var(--text)}
+.diagList{display:grid;gap:2px;margin-top:12px}
+.diagRow{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:8px 2px;border-bottom:1px solid var(--line);font-size:14px}
+.diagRow:last-child{border-bottom:0}
+.diagOk{color:var(--green);font-weight:800}.diagErr{color:var(--rose);font-weight:800}
+.diagType{font-weight:700;overflow-wrap:anywhere}
+.diagCount{color:var(--faint);margin-left:auto;white-space:nowrap}
+.diagDetail{flex-basis:100%;color:var(--rose);font-size:13px;overflow-wrap:anywhere;line-height:1.5}
+/* workouts table: no date wrapping / column squeeze on mobile */
+.tableWrap{-webkit-overflow-scrolling:touch}
+table{min-width:640px}
+td,th{white-space:nowrap}
+td:last-child{white-space:normal;min-width:150px}
+/* light theme: stronger contrast than the washed recording */
+html[data-theme="light"]{
+  --bg:#e8eff7;--bg2:#f4f8fc;--panel:rgba(255,255,255,.88);--panel-solid:#fff;
+  --text:#081120;--muted:#43536a;--faint:#64748f;--line:rgba(15,23,42,.14);
+  --shadow:0 18px 44px rgba(60,90,140,.18);
+}
+html[data-theme="light"] .card,html[data-theme="light"] .heroCard{border-color:rgba(15,23,42,.12)}
+html[data-theme="light"] .ringTrack{stroke:rgba(15,23,42,.14)}
+@media(max-width:560px){
+  .big{font-size:36px}
+  .statGrid{gap:12px}
+  .statValue{font-size:21px}
+  .card{padding:20px 18px}
+  .wrap{padding-left:14px;padding-right:14px}
+}

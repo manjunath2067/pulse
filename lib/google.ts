@@ -22,16 +22,33 @@ async function list(token:string,type:string,filter:string,pageSize=500):Promise
   return pts;
  }catch(e){diags.push({type,ok:false,count:0,error:String(e)});return [];}
 }
-async function dailyRollUp(token:string,type:string,start:Date,end:Date):Promise<Point[]>{
+// Discovery doc (health.googleapis.com/$discovery/rest?version=v4): dailyRollUp
+// max range is 14 days (and max pageSize 14) for heart-rate, active-minutes and
+// total-calories; 90 days / pageSize 90 for everything else. Requesting 90 days
+// for the capped types returns HTTP 400 INVALID_ARGUMENT, so chunk those into
+// consecutive 14-day windows to keep the full 90-day history.
+const ROLLUP_14D=new Set(['heart-rate','active-minutes','total-calories','calories-in-heart-rate-zone']);
+async function dailyRollUpWindow(token:string,type:string,start:Date,end:Date):Promise<Point[]>{
  const civil=(d:Date,endOfDay=false)=>({date:{year:d.getUTCFullYear(),month:d.getUTCMonth()+1,day:d.getUTCDate()},...(endOfDay?{time:{hours:23,minutes:59,seconds:59}}:{})});
+ const r=await fetch(`https://health.googleapis.com/v4/users/me/dataTypes/${type}/dataPoints:dailyRollUp`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({range:{start:civil(start),end:civil(end,true)},windowSizeDays:1,pageSize:ROLLUP_14D.has(type)?14:90})});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok)throw Object.assign(new Error(errText(j,r.status)),{status:r.status});
+ return j.rollupDataPoints||[];
+}
+async function dailyRollUp(token:string,type:string,start:Date,end:Date):Promise<Point[]>{
  try{
-  const r=await fetch(`https://health.googleapis.com/v4/users/me/dataTypes/${type}/dataPoints:dailyRollUp`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({range:{start:civil(start),end:civil(end,true)},windowSizeDays:1,pageSize:200})});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok){diags.push({type,ok:false,status:r.status,count:0,error:errText(j,r.status)});console.error('Health dailyRollUp',type,r.status,JSON.stringify(j).slice(0,500));return [];}
-  const pts=j.rollupDataPoints||[];
-  diags.push({type,ok:true,status:r.status,count:pts.length});
+  const maxDays=ROLLUP_14D.has(type)?14:90;
+  const windows:[Date,Date][]=[];
+  for(let s=start.getTime();s<=end.getTime();){
+   const e=Math.min(end.getTime(),s+(maxDays-1)*864e5);
+   windows.push([new Date(s),new Date(e)]);
+   s=e+864e5;
+  }
+  const chunks=await Promise.all(windows.map(([s,e])=>dailyRollUpWindow(token,type,s,e)));
+  const pts=chunks.flat();
+  diags.push({type,ok:true,status:200,count:pts.length});
   return pts;
- }catch(e){diags.push({type,ok:false,count:0,error:String(e)});return [];}
+ }catch(e:any){diags.push({type,ok:false,status:e?.status,count:0,error:e?.message||String(e)});console.error('Health dailyRollUp',type,e?.status,e?.message);return [];}
 }
 const num=(o:any,keys:string[]):number|undefined=>{for(const k of keys){const v=k.split('.').reduce((a,c)=>a?.[c],o);if(typeof v==='number'&&isFinite(v))return v;if(typeof v==='string'&&v.trim()!==''&&!isNaN(+v))return +v;}return undefined;};
 const day=(s:any):string=>{
@@ -52,10 +69,10 @@ export async function fetchHealth(sessionIn:Session){
  const now=new Date();const since=new Date(Date.now()-90*864e5);const iso=since.toISOString();const date=iso.slice(0,10);
  const R=(t:string)=>dailyRollUp(token,t,since,now);
  const L=(t:string,f:string,ps=500)=>list(token,t,f,ps);
- const [steps,distance,cal,totalCal,floors,hrRoll,activeMin,zoneMin,nutrition,hydration,altitude,sedentary,
+ const [steps,distance,cal,totalCal,floors,hrRoll,activeMin,zoneMin,altitude,sedentary,
         sleep,rhr,hrv,spo2,respRate,skinTemp,vo2,weight,height,bodyFat,glucose,spo2Samples,exercise]=await Promise.all([
   R('steps'),R('distance'),R('active-energy-burned'),R('total-calories'),R('floors'),R('heart-rate'),
-  R('active-minutes'),R('active-zone-minutes'),R('nutrition-log'),R('hydration-log'),R('altitude'),R('sedentary-period'),
+  R('active-minutes'),R('active-zone-minutes'),R('altitude'),R('sedentary-period'),
   L('sleep',`sleep.interval.civil_end_time >= "${date}"`,25),
   L('daily-resting-heart-rate',`daily_resting_heart_rate.date >= "${date}"`),
   L('daily-heart-rate-variability',`daily_heart_rate_variability.date >= "${date}"`),
@@ -86,12 +103,9 @@ export async function fetchHealth(sessionIn:Session){
    if(arr.length){set(rd(p),'activeMinutes',tot);set(rd(p),'activeMinLight',by['light']);set(rd(p),'activeMinModerate',by['moderate']);set(rd(p),'activeMinVigorous',by['vigorous']||by['very_active']);}});
  zoneMin.forEach(p=>{const f=num(p,['activeZoneMinutes.sumInFatBurnHeartZone'])||0,c=num(p,['activeZoneMinutes.sumInCardioHeartZone'])||0,pk=num(p,['activeZoneMinutes.sumInPeakHeartZone'])||0;
    if(f+c+pk>0){set(rd(p),'zoneMinutes',f+c+pk);set(rd(p),'zoneFatBurn',f);set(rd(p),'zoneCardio',c);set(rd(p),'zonePeak',pk);}});
- nutrition.forEach(p=>{const n=p.nutritionLog||{};set(rd(p),'foodKcal',num(n,['energy.kcalSum','energy.kcal']));
-   const carb=num(n,['totalCarbohydrate.gramsSum','totalCarbohydrate.grams']);set(rd(p),'carbsG',carb!==undefined?carb:undefined);
-   const fat=num(n,['totalFat.gramsSum','totalFat.grams']);set(rd(p),'fatG',fat!==undefined?fat:undefined);
-   (n.nutrients||[]).forEach((x:any)=>{const g=num(x,['quantity.gramsSum','quantity.grams']);const t=String(x.nutrient||'').toUpperCase();
-     if(g===undefined)return; if(t.includes('PROTEIN'))set(rd(p),'proteinG',g); if(t.includes('FIBER')||t.includes('FIBRE'))set(rd(p),'fiberG',g); if(t.includes('SUGAR'))set(rd(p),'sugarG',g);});});
- hydration.forEach(p=>{const ml=num(p,['hydrationLog.amountConsumed.millilitersSum','hydrationLog.amountConsumed.milliliters']);set(rd(p),'waterMl',ml);});
+ // nutrition-log / hydration-log intentionally not fetched: Google Health API
+ // exposes no nutrition read scope (403), and Apple Health Shortcut supplies
+ // food, macros and water instead.
  altitude.forEach(p=>{const mm=num(p,['altitude.gainMillimetersSum']);set(rd(p),'elevationGainM',mm!==undefined?mm/1000:undefined);});
  sedentary.forEach(p=>set(rd(p),'sedentaryMinutes',durMin(p.sedentaryPeriod?.durationSum)));
  rhr.forEach(p=>set(day(p.dailyRestingHeartRate?.date),'restingHr',num(p,['dailyRestingHeartRate.beatsPerMinute'])));
