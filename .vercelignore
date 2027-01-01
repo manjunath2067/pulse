@@ -1,14 +1,2 @@
-# The repo root IS the static site. Everything else stays out of the deploy.
-apps
-docs
-scripts
-.github
 node_modules
-*.zip
-*.db
-.env
-.env.*
-docker-compose.yml
-package.json
-package-lock.json
-README.md
+.next
