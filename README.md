@@ -173,9 +173,15 @@ are present (`KV_REST_API_URL` + `KV_REST_API_TOKEN`, or
 integration in Vercel → Storage. Without KV, aggregates live in server
 memory (lost on redeploy/new instance) plus the dashboard browser's
 localStorage cache; the daily Shortcut re-posts, so data self-heals.
-Health data is never stored on GitHub. Apple + Google data merge in the UI;
-Apple is preferred for food, water, floors and walking metrics (Google
-Health API has no nutrition read scope), workouts deduped across sources:
+Health data is never stored on GitHub. Apple + Google data merge in the UI (`lib/dailyMerge.ts`, tests in
+`tests/dailyMerge.test.mjs`): sources are never summed for a day. Steps,
+distance, calories and floors prefer Google Health calendar-day dailyRollUp
+values (already reconciled across connected devices server-side); the Apple
+Shortcut's rolling last-24h aggregates only fill days Google has nothing
+for, with the winning steps source labelled per day. Apple is preferred for
+food, water and walking metrics (Google Health API has no nutrition read
+scope). "28 days" totals use a true 28-calendar-day window ending today
+(IST). Workouts deduped across sources:
 same type + start within 10 min (or overlapping interval) merges into one
 entry, keeping the richer record (HR/steps/elevation/AZM) and Google/Fitbit
 distance/duration/calories (`lib/workouts.ts`, tests in `tests/`).

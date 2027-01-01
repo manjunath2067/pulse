@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Insight } from '@/lib/insights';
 import type { AppleData } from '@/lib/appleHealth';
 import { dedupeWorkouts, type Workout } from '@/lib/workouts';
+import { mergeDaily, lastCalendarDays, stepsAudit } from '@/lib/dailyMerge';
 
 type Day = { date: string; steps?: number; distanceKm?: number; calories?: number; totalCalories?: number; floors?: number;
   restingHr?: number; hrv?: number; nonRemHr?: number; spo2?: number; spo2Low?: number; weightKg?: number; bodyFatPct?: number;
@@ -10,7 +11,8 @@ type Day = { date: string; steps?: number; distanceKm?: number; calories?: numbe
   zoneFatBurn?: number; zoneCardio?: number; zonePeak?: number; foodKcal?: number; proteinG?: number; carbsG?: number;
   fatG?: number; fiberG?: number; sugarG?: number; waterMl?: number; elevationGainM?: number; sedentaryMinutes?: number;
   respiratoryRate?: number; skinTempC?: number; skinTempBaselineC?: number; vo2Max?: number; bloodGlucose?: number;
-  basalCalories?: number; walkingSpeedKmh?: number; stepLengthCm?: number; asymmetryPct?: number };
+  basalCalories?: number; walkingSpeedKmh?: number; stepLengthCm?: number; asymmetryPct?: number;
+  stepsSource?: string; stepsGoogle?: number; stepsApple?: number };
 type SleepRec = { date: string; start?: string; end?: string; minutes?: number; minutesAwake?: number;
   minutesToFallAsleep?: number; efficiency?: number; awakenings?: number; deepMin?: number; remMin?: number; lightMin?: number };
 type Diag = { type: string; ok: boolean; status?: number; count: number; error?: string };
@@ -22,6 +24,7 @@ const clamp = (v: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, Math.ro
 const timeOf = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '—';
 const dur = (min?: number) => min === undefined ? '—' : min >= 60 ? `${Math.floor(min / 60)}h ${Math.round(min % 60)}m` : `${Math.round(min)}m`;
 const paceFmt = (p?: number) => p ? `${Math.floor(p)}:${String(Math.round((p % 1) * 60)).padStart(2, '0')} /km` : '—';
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function Ring({ value, label, sub, color, has }: { value: number; label: string; sub: string; color: string; has: boolean }) {
   const r = 52, c = 2 * Math.PI * r, p = has ? clamp(value) : 0;
@@ -214,13 +217,11 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
   }, [signedIn, loadAll]);
 
   const merged = useMemo(() => {
-    const applePreferred = ['foodKcal','proteinG','carbsG','fatG','fiberG','sugarG','waterMl','floors','walkingSpeedKmh','stepLengthCm','asymmetryPct','basalCalories'];
-    const byDate = new Map<string, Day>();
-    (apple?.daily || []).forEach(d => byDate.set(d.date, { ...(d as Day) }));
-    (data?.daily || []).forEach(d => { const cur = byDate.get(d.date) || { date: d.date };
-      Object.entries(d).forEach(([k, v]) => { if (v !== undefined && (cur[k as keyof Day] === undefined || !applePreferred.includes(k))) (cur as any)[k] = v; });
-      byDate.set(d.date, cur); });
-    const daily = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+    // Steps audit (2027-01-01): per day, Google Health calendar-day steps win;
+    // Apple Shortcut rolling-24h steps are fallback only and sources are
+    // NEVER summed (same walk recorded twice). See lib/dailyMerge.ts.
+    const istToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const daily = mergeDaily(data?.daily || [], apple?.daily || [], istToday) as Day[];
     // Same session arrives from both Google/Fitbit and Apple with slightly
     // different numbers (6.3 vs 6.2 km, 2h26 vs 2h1): dedupe by type +
     // start/overlap, keeping the richer entry. Everything downstream
@@ -242,7 +243,14 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
   const today = daily.find(d => d.date === todayStr) || last;
 
   const stats = useMemo(() => {
-    const last7 = daily.slice(-7), prev7 = daily.slice(-14, -7), base = daily.slice(-28);
+    // Calendar windows ending today (IST), not last-N-entries: slice(-28)
+    // spans >28 calendar days when days are missing, inflating "28 days"
+    // totals such as steps.
+    const istToday0 = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const last7 = lastCalendarDays(daily, istToday0, 7);
+    const prev7 = lastCalendarDays(daily, new Date(Date.parse(istToday0) - 7 * 864e5).toISOString().slice(0, 10), 7);
+    const base = lastCalendarDays(daily, istToday0, 28);
+    const audit28 = stepsAudit(base);
     const sleep = avg(last7.map(d => d.sleepHours));
     const sleepLast = [...daily].reverse().find(d => d.sleepHours)?.sleepHours;
     const rhr = avg(last7.map(d => d.restingHr)), rhrBase = avg(base.map(d => d.restingHr));
@@ -254,7 +262,6 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     const ratio = load28 ? load7 / load28 : undefined;
     // ---- TODAY scores (owner request 2027-01-01): primary inputs are today /
     // last night / latest readings; 28-day baselines only give context.
-    const istToday0 = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     const todayDay = daily.find(d => d.date === istToday0) || daily[daily.length - 1];
     const yesterdayStr = new Date(Date.parse(istToday0) - 864e5).toISOString().slice(0, 10);
     const latestVal = (k: keyof Day) => [...daily].reverse().find(d => d[k])?.[k] as number | undefined;
@@ -322,7 +329,9 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       sleepTerm, hrvTerm, rhrTerm, loadPenalty, strainLoad, strainMove, sleepSd: sd,
       rhrLatest, hrvLatest, stepsToday, zoneToday, loadToday, loadYesterday, strainWorkout, strainSteps, strainZone,
       workouts7: inDays(7).length, distance7: inDays(7).reduce((s, w) => s + (w.distanceKm || 0), 0),
-      stepsTotal28: sum(base.map(d => d.steps)), distanceTotal28: sum(base.map(d => d.distanceKm)),
+      stepsTotal28: audit28.total, stepsAvg28: audit28.avgPerDay, stepsDays28: audit28.days,
+      stepsGoogleDays28: audit28.googleDays, stepsAppleDays28: audit28.appleDays,
+      distanceTotal28: sum(base.map(d => d.distanceKm)),
       workouts28: inDays(28).length, bestPaceRun,
       maxStepsDay: daily.reduce((m, d) => (d.steps || 0) > (m?.steps || 0) ? d : m, undefined as Day | undefined),
     };
@@ -529,12 +538,12 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
 
       <section className="card bioCard span6" style={{ '--accent': '#38bdf8' } as React.CSSProperties}>
         <BioHead icon="calendar" title="Monthly running · 90 km goal"
-          chip={has ? `${stats.runsThisMonth} runs` : undefined} />
+          chip={has ? plural(stats.runsThisMonth, 'run') : undefined} />
         <div className="big">{fmt(stats.thisMonthKm, 1)}<span className="unit">/ 90 km this month</span></div>
         <div className="progress green"><i style={{ width: `${Math.min(100, stats.thisMonthKm / 90 * 100)}%` }} /></div>
         <p className="note bioContext">{has ? (stats.monthlyRemainingKm <= 0
-          ? `Goal smashed — ${stats.runsThisMonth} runs this month. 🎉`
-          : `${fmt(stats.monthlyRemainingKm, 1)} km to go in ${stats.daysLeftInMonth} days (~${fmt(stats.kmPerWeekNeeded, 1)} km/week) · ${stats.runsThisMonth} runs so far.`)
+          ? `Goal smashed — ${plural(stats.runsThisMonth, 'run')} this month. 🎉`
+          : `${fmt(stats.monthlyRemainingKm, 1)} km to go in ${stats.daysLeftInMonth} days (~${fmt(stats.kmPerWeekNeeded, 1)} km/week) · ${plural(stats.runsThisMonth, 'run')} so far.`)
           : 'Running distance this month will appear here.'}
           {stats.monthlyProjectedKm !== undefined ? ` On pace for ~${fmt(stats.monthlyProjectedKm)} km.` : ''}</p>
         <div className="monthChart" role="img" aria-label={`Monthly running kilometres, last 6 months, goal 90 km: ${stats.monthlyRunning.map(m => `${m.label} ${fmt(m.km, 1)}`).join(', ')}`}>
@@ -556,7 +565,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
         <BioHead icon="steps" title="Steps · 7-day avg"
           chip={stats.steps && stats.stepsPrev ? `${stats.steps >= stats.stepsPrev ? '▲' : '▼'} vs last week` : undefined} />
         <div className="big">{fmt(stats.steps)}</div>
-        <p className="note bioContext">{stats.steps && stats.stepsPrev ? `${stats.steps >= stats.stepsPrev ? 'Up' : 'Down'} from previous week (${fmt(stats.stepsPrev)}).` : 'Daily movement'}</p>
+        <p className="note bioContext">{stats.steps && stats.stepsPrev ? `${stats.steps >= stats.stepsPrev ? 'Up' : 'Down'} from previous week (${fmt(stats.stepsPrev)}).` : 'Daily movement'} · Google Health calendar-day total (reconciled across devices); Apple fills only days Google has none — sources never added together.</p>
         <Spark data={daily} k="steps" color="#38bdf8" /></section>
 
       <section className="card bioCard span4" style={{ '--accent': '#34d399' } as React.CSSProperties}>
@@ -591,15 +600,17 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
         </div> : <p className="note">No workouts loaded yet.</p>}</section>
 
       <section className="card bioCard span12" style={{ '--accent': '#fbbf24' } as React.CSSProperties}>
-        <BioHead icon="medal" title="Records &amp; totals (loaded window)" chip={has ? `${fmt(stats.workouts28)} workouts · 28d` : undefined} />
+        <BioHead icon="medal" title="Records &amp; totals (loaded window)" chip={has ? `${plural(stats.workouts28, 'workout')} · 28d` : undefined} />
         <div className="tileGrid tileGrid3">
           <BioTile label="Longest single run" value={`${fmt(stats.longestRun, 1)} km`} note="Goal: 21.1 km by Jun 2027" />
-          <BioTile label="Running this month" value={`${fmt(stats.thisMonthKm, 1)} / 90 km`} note={`${stats.runsThisMonth} runs`} />
+          <BioTile label="Running this month" value={`${fmt(stats.thisMonthKm, 1)} / 90 km`} note={plural(stats.runsThisMonth, 'run')} />
           <BioTile label="Best pace ≥4 km" value={paceFmt(stats.bestPaceRun?.paceMinPerKm)} note={stats.bestPaceRun?.date || '—'} />
-          <BioTile label="Most steps in a day" value={fmt(stats.maxStepsDay?.steps)} note={stats.maxStepsDay?.date || '—'} />
+          <BioTile label="Most steps in a day" value={fmt(stats.maxStepsDay?.steps)}
+            note={stats.maxStepsDay ? `${stats.maxStepsDay.date} · ${stats.maxStepsDay.stepsSource === 'apple-health' ? 'Apple Health' : 'Google Health'}` : '—'} />
           <BioTile label="Workouts · 28 days" value={fmt(stats.workouts28)} note={`${fmt(stats.distanceTotal28, 1)} km total distance`} />
-          <BioTile label="Steps · 28 days" value={fmt(stats.stepsTotal28)} note="All movement" />
-          <BioTile label="Training · this week" value={`${fmt(stats.load7)} min`} note={`${stats.workouts7} workouts · ${fmt(stats.distance7, 1)} km`} />
+          <BioTile label="Steps · 28 days" value={fmt(stats.stepsTotal28)}
+            note={`avg ${fmt(stats.stepsAvg28)}/day · ${stats.stepsDays28} days counted · Google Health${stats.stepsAppleDays28 ? ` (${stats.stepsAppleDays28} Apple fallback)` : ''}`} />
+          <BioTile label="Training · this week" value={`${fmt(stats.load7)} min`} note={`${plural(stats.workouts7, 'workout')} · ${fmt(stats.distance7, 1)} km`} />
         </div></section>
     </div>
 
@@ -775,6 +786,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       return <details className="card diagnostics">
         <summary>Connection diagnostics · {data.diagnostics.length - errs.length}/{data.diagnostics.length} data types OK{errs.length ? ` · ${errs.length} error${errs.length > 1 ? 's' : ''}: ${errs.map(d => d.type).join(', ')}` : ' · no errors'}</summary>
         <p className="note">Per data type from Google Health API (no tokens shown). “OK · 0 points” means Google returned nothing for that type.</p>
+        <p className="note">Steps audit · last 28 calendar days: {fmt(stats.stepsTotal28)} total · avg {fmt(stats.stepsAvg28)}/day · {stats.stepsDays28} days with steps ({stats.stepsGoogleDays28} Google Health, {stats.stepsAppleDays28} Apple fallback) · peak {fmt(stats.maxStepsDay?.steps)} on {stats.maxStepsDay?.date || '—'}. Per day Google calendar-day steps win; Apple Shortcut rolling-24h steps only fill days Google has none; sources are never summed.</p>
         <div className="diagList">{data.diagnostics.map((d, i) => <div className="diagRow" key={i}>
           <span className={d.ok ? 'diagOk' : 'diagErr'}>{d.ok ? '✓' : '✗'}</span>
           <span className="diagType">{d.type}</span>
