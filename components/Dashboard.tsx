@@ -3,13 +3,26 @@ import { useEffect, useMemo, useState } from 'react';
 import JSZip from 'jszip';
 import type { Insight } from '@/lib/insights';
 
-type Day = { date: string; steps?: number; distanceKm?: number; calories?: number; restingHr?: number; hrv?: number; spo2?: number; weightKg?: number; sleepHours?: number };
-type Workout = { date: string; type: string; minutes?: number; distanceKm?: number; calories?: number };
+type Day = { date: string; steps?: number; distanceKm?: number; calories?: number; totalCalories?: number; floors?: number;
+  restingHr?: number; hrv?: number; nonRemHr?: number; spo2?: number; spo2Low?: number; weightKg?: number; bodyFatPct?: number;
+  sleepHours?: number; hrAvg?: number; hrMin?: number; hrMax?: number; activeMinutes?: number; zoneMinutes?: number;
+  zoneFatBurn?: number; zoneCardio?: number; zonePeak?: number; foodKcal?: number; proteinG?: number; carbsG?: number;
+  fatG?: number; fiberG?: number; sugarG?: number; waterMl?: number; elevationGainM?: number; sedentaryMinutes?: number;
+  respiratoryRate?: number; skinTempC?: number; skinTempBaselineC?: number; vo2Max?: number; bloodGlucose?: number };
+type SleepRec = { date: string; start?: string; end?: string; minutes?: number; minutesAwake?: number;
+  minutesToFallAsleep?: number; efficiency?: number; awakenings?: number; deepMin?: number; remMin?: number; lightMin?: number };
+type Workout = { date: string; start?: string; type: string; minutes?: number; distanceKm?: number; calories?: number;
+  elevationGainM?: number; avgHr?: number; paceMinPerKm?: number; steps?: number; activeZoneMinutes?: number;
+  cadence?: number; strideLengthM?: number; hasGps?: boolean };
 type Diag = { type: string; ok: boolean; status?: number; count: number; error?: string };
-type Data = { source: string; daily: Day[]; workouts: Workout[]; diagnostics?: Diag[]; error?: string; message?: string };
+type Data = { source: string; daily: Day[]; sleep?: SleepRec[]; workouts: Workout[]; heightCm?: number; diagnostics?: Diag[]; error?: string; message?: string };
 const avg = (a: (number | undefined)[]) => { const v = a.filter((x): x is number => typeof x === 'number' && x > 0); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : undefined; };
+const sum = (a: (number | undefined)[]) => a.reduce((s: number, x) => s + (x || 0), 0);
 const fmt = (v?: number, d = 0) => v === undefined || !isFinite(v) ? '—' : v.toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d });
 const clamp = (v: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, Math.round(v)));
+const timeOf = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '—';
+const dur = (min?: number) => min === undefined ? '—' : min >= 60 ? `${Math.floor(min / 60)}h ${Math.round(min % 60)}m` : `${Math.round(min)}m`;
+const paceFmt = (p?: number) => p ? `${Math.floor(p)}:${String(Math.round((p % 1) * 60)).padStart(2, '0')} /km` : '—';
 
 function Ring({ value, label, sub, color, has }: { value: number; label: string; sub: string; color: string; has: boolean }) {
   const r = 52, c = 2 * Math.PI * r, p = has ? clamp(value) : 0;
@@ -22,7 +35,8 @@ function Ring({ value, label, sub, color, has }: { value: number; label: string;
       <circle cx="64" cy="64" r={r} className="ringArc" stroke={`url(#g-${label})`}
         strokeDasharray={c} strokeDashoffset={c - (p / 100) * c} />
     </svg>
-    <div className="ringCenter"><div className="ringValue">{has ? `${p}%` : '—'}</div><div className="ringLabel">{label}</div></div>
+    <div className="ringCenter"><div className="ringValue">{has ? `${p}%` : '—'}</div></div>
+    <div className="ringLabelBelow">{label}</div>
     <div className="ringSub">{sub}</div>
   </div>;
 }
@@ -43,6 +57,9 @@ function Spark({ data, k, color }: { data: Day[]; k: keyof Day; color: string })
     <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="2.2" fill={color} />
   </svg>;
 }
+function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
+  return <div className="stat"><div className="label">{label}</div><div className="statValue">{value}</div>{note && <p className="note">{note}</p>}</div>;
+}
 
 export default function Dashboard({ configured, signedIn }: { configured: boolean; signedIn: boolean }) {
   const [data, setData] = useState<Data | null>(null);
@@ -50,9 +67,9 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
   const [insight, setInsight] = useState<(Insight & { configured?: boolean; note?: string }) | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [tab, setTab] = useState('home');
   useEffect(() => { const t = localStorage.getItem('pulse-theme'); if (t === 'light' || t === 'dark') setTheme(t); }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('pulse-theme', theme); }, [theme]);
-
   useEffect(() => {
     if (signedIn) fetch('/api/health').then(async r => {
       const j = await r.json().catch(() => ({}));
@@ -63,6 +80,9 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
 
   const daily = data?.daily || [];
   const last = daily[daily.length - 1];
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const today = daily.find(d => d.date === todayStr) || last;
+
   const stats = useMemo(() => {
     const last7 = daily.slice(-7), prev7 = daily.slice(-14, -7), base = daily.slice(-28);
     const sleep = avg(last7.map(d => d.sleepHours));
@@ -74,30 +94,46 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     const load7 = inDays(7).reduce((s, w) => s + (w.minutes || 0), 0);
     const load28 = inDays(28).reduce((s, w) => s + (w.minutes || 0), 0) / 4;
     const ratio = load28 ? load7 / load28 : undefined;
-    // Recovery: sleep vs 8h, HRV & RHR vs 28-day baseline, load spike penalty.
-    let recovery = 65;
-    if (sleep) recovery += Math.max(-22, Math.min(18, (sleep - 7.2) * 14));
-    if (hrv && hrvBase) recovery += Math.max(-12, Math.min(12, (hrv / hrvBase - 1) * 60));
-    if (rhr && rhrBase) recovery += Math.max(-12, Math.min(8, (rhrBase - rhr) * 2));
-    if (ratio && ratio > 1.4) recovery -= 10;
-    // Strain: this week's load vs chronic + daily movement.
+    // ---- Score formulas (documented in "How your scores work" + README) ----
+    // Recovery = 65 base
+    //   + sleep term: clamp((sleepAvg7 - 7.2h) * 14, -22, +18)
+    //   + HRV term:   clamp((hrvAvg7/hrvBase28 - 1) * 60, -12, +12)
+    //   + RHR term:   clamp((rhrBase28 - rhrAvg7) * 2, -12, +8)
+    //   - 10 if acute:chronic load ratio > 1.4.  Clamped 5..99.
+    const sleepTerm = sleep ? Math.max(-22, Math.min(18, (sleep - 7.2) * 14)) : 0;
+    const hrvTerm = hrv && hrvBase ? Math.max(-12, Math.min(12, (hrv / hrvBase - 1) * 60)) : 0;
+    const rhrTerm = rhr && rhrBase ? Math.max(-12, Math.min(8, (rhrBase - rhr) * 2)) : 0;
+    const loadPenalty = ratio && ratio > 1.4 ? -10 : 0;
+    const recovery = clamp(65 + sleepTerm + hrvTerm + rhrTerm + loadPenalty, 5, 99);
+    // Strain = load part (min(ratio,1.8)/1.8*68, or 45 if training without baseline, 8 if none)
+    //        + movement part (min(stepsAvg7/12000,1)*32). Clamped 0..100.
     const steps = avg(last7.map(d => d.steps));
-    const strain = clamp((ratio ? Math.min(ratio, 1.8) / 1.8 * 68 : load7 ? 45 : 8) + (steps ? Math.min(steps / 12000, 1) * 32 : 0));
-    // Sleep score: duration vs 8h need + consistency.
+    const strainLoad = ratio ? Math.min(ratio, 1.8) / 1.8 * 68 : load7 ? 45 : 8;
+    const strainMove = steps ? Math.min(steps / 12000, 1) * 32 : 0;
+    const strain = clamp(strainLoad + strainMove);
+    // Sleep score = sleepAvg7/8h*100 - consistency penalty (stdev of last 7 nights * 8). Clamped 0..100.
     const sleepVals = last7.map(d => d.sleepHours).filter((x): x is number => !!x);
     const sd = sleepVals.length > 1 && sleep ? Math.sqrt(avg(sleepVals.map(v => (v - sleep) ** 2)) || 0) : 0;
     const sleepScore = sleep ? clamp(sleep / 8 * 100 - sd * 8) : 0;
     const longest = Math.max(0, ...workouts.map(w => w.distanceKm || 0));
     const weight = [...daily].reverse().find(d => d.weightKg)?.weightKg;
+    const runs = workouts.filter(w => /run/i.test(w.type) && w.distanceKm);
+    const bestPaceRun = runs.filter(w => (w.distanceKm || 0) >= 4).sort((a, b) => (a.paceMinPerKm || 99) - (b.paceMinPerKm || 99))[0];
     return {
       sleep, sleepLast, rhr, rhrBase, hrv, hrvBase, spo2: avg(last7.map(d => d.spo2)),
       steps, stepsPrev: avg(prev7.map(d => d.steps)), load7, load28, ratio,
-      recovery: clamp(recovery, 5, 99), strain, sleepScore, longest, weight,
+      recovery, strain, sleepScore, longest, weight,
+      sleepTerm, hrvTerm, rhrTerm, loadPenalty, strainLoad, strainMove, sleepSd: sd,
       workouts7: inDays(7).length, distance7: inDays(7).reduce((s, w) => s + (w.distanceKm || 0), 0),
+      stepsTotal28: sum(base.map(d => d.steps)), distanceTotal28: sum(base.map(d => d.distanceKm)),
+      workouts28: inDays(28).length, bestPaceRun,
+      maxStepsDay: daily.reduce((m, d) => (d.steps || 0) > (m?.steps || 0) ? d : m, undefined as Day | undefined),
     };
   }, [data, daily]);
 
   const has = daily.length > 0;
+  const lastSleep = data?.sleep?.[data.sleep.length - 1];
+  const latestWorkout = data?.workouts?.[data.workouts.length - 1];
   const aggregates = useMemo(() => has ? {
     date: last?.date, recovery: stats.recovery, strain: stats.strain, sleepScore: stats.sleepScore,
     sleepHoursAvg7: stats.sleep, sleepHoursLast: stats.sleepLast,
@@ -145,8 +181,15 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     } catch { setMsg('That ZIP could not be read.'); }
   }
 
-  const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
-  return <main className="wrap">
+  const now = new Date();
+  const greeting = now.getHours() < 12 ? 'Good morning' : now.getHours() < 17 ? 'Good afternoon' : 'Good evening';
+  const todayLabel = now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+  const bmi = stats.weight && data?.heightCm ? stats.weight / ((data.heightCm / 100) ** 2) : undefined;
+  const signed = (v: number) => `${v >= 0 ? '+' : ''}${fmt(v, 1)}`;
+  const nav = [['home', '⌂', 'Home'], ['fitness', '🏃', 'Fitness'], ['biology', '♥', 'Biology'], ['journal', '✎', 'Journal']] as const;
+  const go = (id: string) => { setTab(id); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+
+  return <main className="wrap" id="home">
     <header className="topbar">
       <div className="brand"><span className="brandMark" />Pulse</div>
       <div className="topActions">
@@ -159,15 +202,39 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
 
     <section className="heroCard">
       <div className="heroText">
-        <div className="eyebrow">{today}</div>
-        <h1>{has ? (stats.recovery >= 80 ? 'Primed for progress.' : stats.recovery >= 60 ? 'Steady. Build smart.' : 'Recover first today.') : 'Train smart. Recover smarter.'}</h1>
-        <p className="sub">{has ? 'Your recovery, strain and sleep — one glance, then go live your day.' : 'Recovery, strain and sleep scores from Google Health, with AI coaching and a Takeout importer as fallback.'}</p>
+        <div className="eyebrow">Today · {todayLabel}</div>
+        <h1>{greeting}, Manjunath!</h1>
+        <p className="sub">{has ? (stats.recovery >= 80 ? 'Primed for progress — go for quality today.' : stats.recovery >= 60 ? 'Steady. Build smart, keep it controlled.' : 'Recover first today — easy movement and early sleep.') : 'Recovery, strain and sleep scores from Google Health, with AI coaching and a Takeout importer as fallback.'}</p>
       </div>
       <div className="rings">
-        <Ring label="Recovery" value={stats.recovery} has={has} color="#34d399" sub={has ? (stats.recovery >= 80 ? 'Go for quality' : stats.recovery >= 60 ? 'Controlled effort' : 'Take it easy') : '—'} />
         <Ring label="Strain" value={stats.strain} has={has} color="#fb923c" sub={has ? `${fmt(stats.load7)} min this week` : '—'} />
+        <Ring label="Recovery" value={stats.recovery} has={has} color="#34d399" sub={has ? (stats.recovery >= 80 ? 'Go for quality' : stats.recovery >= 60 ? 'Controlled effort' : 'Take it easy') : '—'} />
         <Ring label="Sleep" value={stats.sleepScore} has={has} color="#818cf8" sub={has ? `${fmt(stats.sleep, 1)} h avg · need 8 h` : '—'} />
       </div>
+      {has && <details className="howScores">
+        <summary>How your scores work — today's inputs</summary>
+        <div className="howGrid">
+          <div><h3>Recovery {stats.recovery}%</h3>
+            <p>Starts at <b>65</b>, then adjusts:</p>
+            <ul>
+              <li>Sleep {signed(stats.sleepTerm)} — 7-day avg {fmt(stats.sleep, 1)} h vs 7.2 h reference × 14 (capped −22…+18)</li>
+              <li>HRV {signed(stats.hrvTerm)} — {fmt(stats.hrv)} ms vs 28-day baseline {fmt(stats.hrvBase)} ms (capped ±12)</li>
+              <li>Resting HR {signed(stats.rhrTerm)} — {fmt(stats.rhr)} bpm vs baseline {fmt(stats.rhrBase)} bpm (capped −12…+8)</li>
+              <li>Load spike {stats.loadPenalty} — acute:chronic {fmt(stats.ratio, 2)} (penalty only above 1.4)</li>
+            </ul><p className="note">65 {signed(stats.sleepTerm)} {signed(stats.hrvTerm)} {signed(stats.rhrTerm)} {signed(stats.loadPenalty)} = {stats.recovery}%. Clamped 5–99.</p></div>
+          <div><h3>Strain {stats.strain}%</h3>
+            <ul>
+              <li>Training load {fmt(stats.strainLoad, 1)} pts — this week {fmt(stats.load7)} min vs chronic {fmt(stats.load28)} min/week (ratio {fmt(stats.ratio, 2)}; ratio 1.8 = full 68 pts)</li>
+              <li>Daily movement {fmt(stats.strainMove, 1)} pts — steps avg {fmt(stats.steps)}/day (12,000 = full 32 pts)</li>
+            </ul><p className="note">Load + movement = {stats.strain}%. Higher = more effort accumulated this week.</p></div>
+          <div><h3>Sleep {stats.sleepScore}%</h3>
+            <ul>
+              <li>Duration — 7-day avg {fmt(stats.sleep, 1)} h of 8 h need = {stats.sleep ? fmt(stats.sleep / 8 * 100) : '—'} pts</li>
+              <li>Consistency −{fmt(stats.sleepSd * 8, 1)} — night-to-night variation (stdev {fmt(stats.sleepSd, 2)} h × 8)</li>
+            </ul><p className="note">Last night {fmt(stats.sleepLast, 1)} h. Consistent timing protects the score.</p></div>
+        </div>
+        <p className="note">These are transparent estimates from your Google Health data — not Bevel's proprietary algorithms, and not medical advice. Exact formulas are also in the repo README.</p>
+      </details>}
     </section>
 
     {!has && <section className="card notice">
@@ -175,6 +242,15 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       <h2>{configured ? 'Connect Google Health to see your real scores' : 'Almost there — OAuth credentials not added yet'}</h2>
       <p className="note">This dashboard never shows sample health numbers as if they were yours. {signedIn ? 'You are signed in, but no health points came back yet. Check Connection diagnostics below, then Sign out and sign in again to re-consent.' : configured ? 'Sign in with the allowed Google account, or import a Takeout ZIP below.' : 'Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_SECRET in Vercel, add the redirect URI from the README in Google Cloud, then redeploy.'}</p>
       {msg && <p className="note"><b>{msg}</b></p>}
+    </section>}
+
+    {has && latestWorkout && <section className="card winCard">
+      <div className="label">Latest workout</div>
+      <h2>{stats.strain >= 60 ? 'Another workout win 💥' : 'Workout logged ✓'}</h2>
+      <p className="coachSummary">Nice work — your {latestWorkout.type} session ({latestWorkout.date}{latestWorkout.start ? `, ${timeOf(latestWorkout.start)}` : ''})
+        {latestWorkout.distanceKm ? ` covered ${fmt(latestWorkout.distanceKm, 1)} km` : ''}{latestWorkout.minutes ? ` in ${dur(latestWorkout.minutes)}` : ''}
+        {latestWorkout.paceMinPerKm ? ` at ${paceFmt(latestWorkout.paceMinPerKm)}` : ''}.
+        {stats.strain >= 60 ? ` That helped take this week's Strain to ${stats.strain}% — solid effort banked.` : ` Strain is at ${stats.strain}% this week — room to build if Recovery allows.`}</p>
     </section>}
 
     {has && <section className="card coach">
@@ -189,50 +265,119 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       </>}
     </section>}
 
+    <h2 className="sectionTitle" id="fitness">Fitness</h2>
     <div className="grid">
-      <section className="card span4"><div className="label">Sleep · 7-day avg</div>
-        <div className="big">{fmt(stats.sleep, 1)}<span className="unit"> h</span></div>
-        <p className="note">Last night {fmt(stats.sleepLast, 1)} h · target 7.5–8.5 h</p><Spark data={daily} k="sleepHours" color="#818cf8" /></section>
-
-      <section className="card span4"><div className="label">Resting heart rate</div>
-        <div className="big">{fmt(stats.rhr)}<span className="unit"> bpm</span></div>
-        <p className="note">{stats.rhr && stats.rhrBase ? `${stats.rhr <= stats.rhrBase ? '▼' : '▲'} vs 28-day baseline ${fmt(stats.rhrBase)} bpm` : '7-day average'}</p>
-        <Spark data={daily} k="restingHr" color="#fb7185" /></section>
-
-      <section className="card span4"><div className="label">HRV · SpO₂</div>
-        <div className="big">{fmt(stats.hrv)}<span className="unit"> ms</span></div>
-        <p className="note">SpO₂ {fmt(stats.spo2, 1)}%{stats.hrv && stats.hrvBase ? ` · HRV ${stats.hrv >= stats.hrvBase ? 'above' : 'below'} baseline ${fmt(stats.hrvBase)} ms` : ''}</p>
-        <Spark data={daily} k="hrv" color="#34d399" /></section>
+      <section className="card span12"><h2>Today summary{today && today.date !== todayStr ? ` (${today.date}, latest day)` : ''}</h2>
+        <div className="statGrid">
+          <Stat label="Steps" value={fmt(today?.steps)} note={`${fmt(today?.distanceKm, 1)} km`} />
+          <Stat label="Active calories" value={`${fmt(today?.calories)} kcal`} note={today?.totalCalories ? `Total ${fmt(today.totalCalories)} kcal` : undefined} />
+          <Stat label="Floors" value={fmt(today?.floors)} note={today?.elevationGainM ? `Elevation gain ${fmt(today.elevationGainM)} m` : undefined} />
+          <Stat label="Active minutes" value={fmt(today?.activeMinutes)} note={today?.zoneMinutes ? `Zone minutes ${fmt(today.zoneMinutes)}` : undefined} />
+          <Stat label="Heart rate" value={today?.hrAvg ? `${fmt(today.hrAvg)} bpm avg` : '—'} note={today?.hrMin ? `Low ${fmt(today.hrMin)} · Peak ${fmt(today.hrMax)} bpm` : undefined} />
+          <Stat label="Sleep" value={`${fmt(today?.sleepHours, 1)} h`} note={lastSleep ? `${timeOf(lastSleep.start)} → ${timeOf(lastSleep.end)}` : undefined} />
+        </div></section>
 
       <section className="card span6"><div className="label">Training load</div>
         <div className="big">{fmt(stats.load7)}<span className="unit"> min this week</span></div>
         <p className="note">Chronic {fmt(stats.load28)} min/week · acute:chronic {fmt(stats.ratio, 2)} (sweet spot 0.8–1.3) · {stats.workouts7} workouts, {fmt(stats.distance7, 1)} km</p>
-        <div className="progress"><i style={{ width: `${Math.min(100, stats.ratio ? stats.ratio / 1.5 * 100 : 0)}%` }} /></div></section>
+        <div className="progress"><i style={{ width: `${Math.min(100, stats.ratio ? stats.ratio / 1.5 * 100 : 0)}%` }} /></div>
+        <p className="note">Zone minutes today: fat burn {fmt(today?.zoneFatBurn)} · cardio {fmt(today?.zoneCardio)} · peak {fmt(today?.zonePeak)}{today?.sedentaryMinutes ? ` · sedentary ${dur(today.sedentaryMinutes)}` : ''}</p></section>
 
       <section className="card span6"><div className="label">Road to half marathon</div>
         <div className="big">{fmt(stats.longest, 1)}<span className="unit"> / 21.1 km longest</span></div>
         <div className="progress green"><i style={{ width: `${Math.min(100, stats.longest / 21.1 * 100)}%` }} /></div>
-        <p className="note">{has ? `${fmt(Math.max(0, 21.1 - stats.longest), 1)} km to go. Build the long run by ≤10% per week.` : 'Your longest workout will appear here.'}</p></section>
+        <p className="note">{has ? `${fmt(Math.max(0, 21.1 - stats.longest), 1)} km to go. Build the long run by ≤10% per week.` : 'Your longest workout will appear here.'}
+          {stats.bestPaceRun ? ` Best pace (≥4 km): ${paceFmt(stats.bestPaceRun.paceMinPerKm)} on ${stats.bestPaceRun.date}.` : ''}</p></section>
 
       <section className="card span4"><div className="label">Steps · 7-day avg</div><div className="big">{fmt(stats.steps)}</div>
         <p className="note">{stats.steps && stats.stepsPrev ? `${stats.steps >= stats.stepsPrev ? '▲' : '▼'} vs previous week (${fmt(stats.stepsPrev)})` : 'Daily movement'}</p>
         <Spark data={daily} k="steps" color="#38bdf8" /></section>
 
+      <section className="card span4"><div className="label">Distance · 7-day avg</div>
+        <div className="big">{fmt(avg(daily.slice(-7).map(d => d.distanceKm)), 1)}<span className="unit"> km/day</span></div>
+        <p className="note">28-day total {fmt(stats.distanceTotal28, 1)} km · {fmt(stats.stepsTotal28)} steps</p>
+        <Spark data={daily} k="distanceKm" color="#34d399" /></section>
+
+      <section className="card span4"><div className="label">Calories · today</div>
+        <div className="big">{fmt(today?.totalCalories || today?.calories)}<span className="unit"> kcal{today?.totalCalories ? ' total' : ' active'}</span></div>
+        <p className="note">{today?.totalCalories ? `Active ${fmt(today.calories)} kcal of total.` : 'Total calories appear when Google Health provides them.'}</p>
+        <Spark data={daily} k="calories" color="#fb923c" /></section>
+
+      <section className="card span12"><h2>Recent workouts</h2>
+        {data?.workouts?.length ? <div className="tableWrap"><table><thead><tr><th>Date</th><th>Type</th><th>Duration</th><th>Distance</th><th>Pace</th><th>Avg HR</th><th>Calories</th><th>Elev.</th><th>Details</th></tr></thead>
+          <tbody>{[...data.workouts].slice(-12).reverse().map((w, i) => <tr key={i}><td>{w.date}{w.start ? ` ${timeOf(w.start)}` : ''}</td><td>{w.type}{w.hasGps === false ? ' (indoor/no GPS)' : ''}</td>
+            <td>{dur(w.minutes)}</td><td>{w.distanceKm ? `${fmt(w.distanceKm, 1)} km` : '—'}</td><td>{paceFmt(w.paceMinPerKm)}</td>
+            <td>{w.avgHr ? `${fmt(w.avgHr)} bpm` : '—'}</td><td>{fmt(w.calories)}</td><td>{w.elevationGainM ? `${fmt(w.elevationGainM)} m` : '—'}</td>
+            <td>{[w.steps ? `${fmt(w.steps)} steps` : '', w.activeZoneMinutes ? `${fmt(w.activeZoneMinutes)} AZM` : '', w.cadence ? `${fmt(w.cadence)} spm` : '', w.strideLengthM ? `stride ${fmt(w.strideLengthM, 2)} m` : ''].filter(Boolean).join(' · ') || '—'}</td></tr>)}</tbody></table></div>
+          : <p className="note">No workouts loaded yet.</p>}</section>
+
+      <section className="card span12"><h2>Records &amp; totals (loaded window)</h2>
+        <div className="statGrid">
+          <Stat label="Longest workout" value={`${fmt(stats.longest, 1)} km`} />
+          <Stat label="Best pace ≥4 km" value={paceFmt(stats.bestPaceRun?.paceMinPerKm)} note={stats.bestPaceRun?.date} />
+          <Stat label="Most steps in a day" value={fmt(stats.maxStepsDay?.steps)} note={stats.maxStepsDay?.date} />
+          <Stat label="Workouts · 28 days" value={fmt(stats.workouts28)} note={`${fmt(stats.distanceTotal28, 1)} km total distance`} />
+          <Stat label="Steps · 28 days" value={fmt(stats.stepsTotal28)} />
+          <Stat label="Training · this week" value={`${fmt(stats.load7)} min`} note={`${stats.workouts7} workouts · ${fmt(stats.distance7, 1)} km`} />
+        </div></section>
+    </div>
+
+    <h2 className="sectionTitle" id="biology">Biology</h2>
+    <div className="grid">
+      <section className="card span6"><div className="label">Sleep detail · last night</div>
+        <div className="big">{fmt(lastSleep?.minutes !== undefined ? lastSleep.minutes / 60 : stats.sleepLast, 1)}<span className="unit"> h asleep</span></div>
+        <div className="statGrid small">
+          <Stat label="Bed → wake" value={lastSleep ? `${timeOf(lastSleep.start)} → ${timeOf(lastSleep.end)}` : '—'} />
+          <Stat label="Efficiency" value={lastSleep?.efficiency ? `${fmt(lastSleep.efficiency, 1)}%` : '—'} />
+          <Stat label="Awake in bed" value={dur(lastSleep?.minutesAwake)} note={lastSleep?.awakenings ? `${lastSleep.awakenings} short awakenings` : undefined} />
+          <Stat label="Time to fall asleep" value={dur(lastSleep?.minutesToFallAsleep)} />
+          <Stat label="Deep / REM / Light" value={lastSleep?.deepMin !== undefined ? `${dur(lastSleep.deepMin)} / ${dur(lastSleep.remMin)} / ${dur(lastSleep.lightMin)}` : '—'} />
+          <Stat label="7-day avg" value={`${fmt(stats.sleep, 1)} h`} note="Target 7.5–8.5 h" />
+        </div>
+        <Spark data={daily} k="sleepHours" color="#818cf8" /></section>
+
+      <section className="card span6"><div className="label">Heart detail</div>
+        <div className="big">{fmt(stats.rhr)}<span className="unit"> bpm resting</span></div>
+        <div className="statGrid small">
+          <Stat label="HRV · 7-day avg" value={`${fmt(stats.hrv)} ms`} note={stats.hrvBase ? `Baseline ${fmt(stats.hrvBase)} ms` : undefined} />
+          <Stat label="SpO₂ · 7-day avg" value={`${fmt(stats.spo2, 1)}%`} note={today?.spo2Low ? `Low ${fmt(today.spo2Low, 1)}%` : undefined} />
+          <Stat label="HR today avg / low / peak" value={today?.hrAvg ? `${fmt(today.hrAvg)} / ${fmt(today.hrMin)} / ${fmt(today.hrMax)}` : '—'} />
+          <Stat label="Respiratory rate" value={today?.respiratoryRate ? `${fmt(today.respiratoryRate, 1)} /min` : '—'} />
+          <Stat label="Skin temperature" value={today?.skinTempC ? `${fmt(today.skinTempC, 1)} °C` : '—'} note={today?.skinTempBaselineC ? `Baseline ${fmt(today.skinTempBaselineC, 1)} °C` : undefined} />
+          <Stat label="VO₂ max" value={today?.vo2Max ? fmt(today.vo2Max, 1) : '—'} note="ml/kg/min" />
+        </div>
+        <Spark data={daily} k="restingHr" color="#fb7185" /></section>
+
       <section className="card span4"><div className="label">Weight → 80 kg</div>
         <div className="big">{fmt(stats.weight, 1)}<span className="unit"> kg</span></div>
         <div className="progress green"><i style={{ width: `${stats.weight ? Math.max(0, Math.min(100, (95 - stats.weight) / 15 * 100)) : 0}%` }} /></div>
-        <p className="note">{stats.weight ? `${fmt(Math.max(0, stats.weight - 80), 1)} kg to target.` : 'No weight records yet — log weight in Google Health/Fitbit.'}</p>
+        <p className="note">{stats.weight ? `${fmt(Math.max(0, stats.weight - 80), 1)} kg to target.` : 'No weight records yet — log weight in Google Health/Fitbit.'}
+          {bmi ? ` BMI ${fmt(bmi, 1)} (height ${fmt(data?.heightCm)} cm).` : ''}{today?.bodyFatPct ? ` Body fat ${fmt(today.bodyFatPct, 1)}%.` : ''}</p>
         <Spark data={daily} k="weightKg" color="#fb923c" /></section>
 
-      <section className="card span4"><div className="label">Latest day</div>
-        <div className="big small">{last?.date || '—'}</div>
-        <p className="note">Steps {fmt(last?.steps)} · {fmt(last?.distanceKm, 1)} km<br />Active {fmt(last?.calories)} kcal · Sleep {fmt(last?.sleepHours, 1)} h</p></section>
+      <section className="card span4"><div className="label">Nutrition · today</div>
+        {today?.foodKcal ? <>
+          <div className="big">{fmt(today.foodKcal)}<span className="unit"> kcal</span></div>
+          <p className="note">Protein {fmt(today.proteinG)} g · Carbs {fmt(today.carbsG)} g · Fat {fmt(today.fatG)} g
+            {today.fiberG ? ` · Fiber ${fmt(today.fiberG)} g` : ''}{today.sugarG ? ` · Sugar ${fmt(today.sugarG)} g` : ''}</p>
+        </> : <><div className="big">—</div><p className="note">No food log returned. Google Health API currently offers no nutrition read scope, so this fills only if Google returns it — see diagnostics.</p></>}
+        <Spark data={daily} k="foodKcal" color="#fbbf24" /></section>
 
-      <section className="card span12"><h2>Recent workouts</h2>
-        {data?.workouts?.length ? <div className="tableWrap"><table><thead><tr><th>Date</th><th>Type</th><th>Duration</th><th>Distance</th><th>Calories</th></tr></thead>
-          <tbody>{[...data.workouts].slice(-12).reverse().map((w, i) => <tr key={i}><td>{w.date}</td><td>{w.type}</td><td>{w.minutes ? `${w.minutes} min` : '—'}</td><td>{w.distanceKm ? `${fmt(w.distanceKm, 1)} km` : '—'}</td><td>{fmt(w.calories)}</td></tr>)}</tbody></table></div>
-          : <p className="note">No workouts loaded yet.</p>}</section>
+      <section className="card span4"><div className="label">Hydration · today</div>
+        {today?.waterMl ? <>
+          <div className="big">{fmt(today.waterMl / 1000, 1)}<span className="unit"> L</span></div>
+          <div className="progress green"><i style={{ width: `${Math.min(100, today.waterMl / 3000 * 100)}%` }} /></div>
+          <p className="note">of ~3 L daily guide</p>
+        </> : <><div className="big">—</div><p className="note">No water log returned yet (same nutrition-scope limit as food).</p></>}
+        <Spark data={daily} k="waterMl" color="#38bdf8" /></section>
 
+      {today?.bloodGlucose ? <section className="card span4"><div className="label">Blood glucose · latest</div>
+        <div className="big">{fmt(today.bloodGlucose)}<span className="unit"> mg/dL</span></div>
+        <Spark data={daily} k="bloodGlucose" color="#fb7185" /></section> : null}
+    </div>
+
+    <h2 className="sectionTitle" id="journal">Journal</h2>
+    <div className="grid">
       <section className="card span12"><h2>Import Takeout</h2>
         <p className="note">Google Takeout ZIP (Google Health / Fitbit), processed entirely in your browser — nothing uploaded.</p>
         <input type="file" accept=".zip" onChange={e => e.target.files?.[0] && importTakeout(e.target.files[0])} />
@@ -240,10 +385,15 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     </div>
 
     {signedIn && data?.diagnostics && <section className="card diagnostics"><h2>Connection diagnostics</h2>
-      <p className="note">Per data type from Google Health API (no tokens shown).</p>
+      <p className="note">Per data type from Google Health API (no tokens shown). “OK · 0 points” means Google returned nothing for that type; errors name the exact issue.</p>
       <div className="tableWrap"><table><thead><tr><th>Data type</th><th>Status</th><th>Points</th><th>Detail</th></tr></thead>
         <tbody>{data.diagnostics.map((d, i) => <tr key={i}><td>{d.type}</td><td>{d.ok ? 'OK' : 'Error'}</td><td>{d.count}</td><td>{d.error || ''}</td></tr>)}</tbody></table></div></section>}
 
-    <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Not medical advice.</p>
+    <p className="footer">Private dashboard. Data: {data?.source || 'not connected'}. AI coach receives only aggregate metrics (no name/email/raw records) via OpenRouter free models; rule-based fallback when unavailable. Scores are transparent estimates, not medical advice.</p>
+
+    <nav className="bottomNav" aria-label="Sections">
+      {nav.map(([id, icon, label]) => <button key={id} className={tab === id ? 'navBtn active' : 'navBtn'} onClick={() => go(id)}>
+        <span className="navIcon">{icon}</span><span>{label}</span></button>)}
+    </nav>
   </main>;
 }

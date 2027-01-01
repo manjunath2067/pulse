@@ -65,3 +65,37 @@ rule-based insights instead. Only the signed-in owner can trigger AI calls.
 Bevel-inspired premium UI: dark-first glass cards, Recovery / Strain / Sleep
 score rings, smooth trend sparklines, light-theme toggle. Scores are computed
 transparently from sleep, HRV/RHR vs 28-day baseline and training load.
+
+## How scores work (exact formulas)
+
+All inputs are 7-day averages vs 28-day baselines from Google Health, unless noted.
+The dashboard's "How your scores work" panel shows today's actual inputs per term.
+
+- **Recovery %** = clamp(65
+  + clamp((sleepAvg7h − 7.2) × 14, −22, +18)
+  + clamp((hrvAvg7 / hrvBaseline28 − 1) × 60, −12, +12)
+  + clamp((rhrBaseline28 − rhrAvg7) × 2, −12, +8)
+  − 10 if acute:chronic training-load ratio > 1.4, 5, 99)
+- **Strain %** = clamp(loadPoints + movementPoints, 0, 100), where
+  loadPoints = min(acute:chronic ratio, 1.8) / 1.8 × 68 (45 if training with no
+  chronic baseline, 8 if no training), movementPoints = min(stepsAvg7 / 12000, 1) × 32.
+  Acute = workout minutes last 7 days; chronic = weekly average over 28 days.
+- **Sleep %** = clamp(sleepAvg7h / 8 × 100 − stdev(last 7 nights) × 8, 0, 100).
+
+These are transparent estimates, not Bevel's proprietary algorithms and not
+medical advice. Bevel's numbers will differ because its models, baselines and
+inputs (e.g. intraday HR) differ.
+
+## Data types fetched
+
+Daily rollups: steps, distance, active-energy-burned, total-calories, floors,
+heart-rate (avg/min/max), active-minutes, active-zone-minutes, nutrition-log,
+hydration-log, altitude, sedentary-period. Daily summaries: resting HR, HRV,
+SpO2, respiratory rate, sleep temperature derivations, VO2 max. Samples:
+weight, height, body-fat, blood-glucose, oxygen-saturation. Sessions: sleep
+(stages/efficiency/awakenings), exercise (kcal, distance, elevation, pace,
+avg HR, cadence/stride when present). Each type is reported in the on-page
+Connection diagnostics; a type returning 0 points or an error never breaks
+the rest. Note: the Google Health API currently exposes no nutrition
+*read* scope (only `googlehealth.nutrition.writeonly`), so food/water may
+return errors/empty until Google adds one.
