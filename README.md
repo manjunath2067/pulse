@@ -52,3 +52,16 @@ npm run dev
 Health data is fetched server-side with your OAuth token, stored only in a
 signed httpOnly session cookie, and never committed to this repo. Secrets live
 only in Vercel env vars — never commit `.env*` files.
+
+## AI coach (OpenRouter, optional)
+Add `OPENROUTER_API_KEY` in Vercel → pulse-voij → Settings → Environment
+Variables (Production), then redeploy. The server calls OpenRouter
+(`openrouter/free` auto-router by default; override with `OPENROUTER_MODEL`)
+with **aggregate metrics only** — no name, email or raw records. Insights are
+cached per day; without a key (or if the model fails) the dashboard shows
+rule-based insights instead. Only the signed-in owner can trigger AI calls.
+
+## Design
+Bevel-inspired premium UI: dark-first glass cards, Recovery / Strain / Sleep
+score rings, smooth trend sparklines, light-theme toggle. Scores are computed
+transparently from sleep, HRV/RHR vs 28-day baseline and training load.
