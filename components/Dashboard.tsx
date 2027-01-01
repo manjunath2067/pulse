@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Insight } from '@/lib/insights';
 import type { AppleData } from '@/lib/appleHealth';
 import { dedupeWorkouts, type Workout } from '@/lib/workouts';
+import { bestMilestones, formatRaceTime, formatPaceSec } from '@/lib/milestones';
 import { mergeDaily, lastCalendarDays, stepsAudit } from '@/lib/dailyMerge';
 
 type Day = { date: string; steps?: number; distanceKm?: number; calories?: number; totalCalories?: number; floors?: number;
@@ -299,8 +300,11 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     const longest = Math.max(0, ...workouts.map(w => w.distanceKm || 0));
     const weight = [...daily].reverse().find(d => d.weightKg)?.weightKg;
     const runs = workouts.filter(w => /run/i.test(w.type) && w.distanceKm);
-    // Goals (clarified 2027-01-01): ONE single 21.1 km run in the first 6 months
-    // of 2027 (not cumulative), plus 90 km of running per calendar month.
+    // Running goals: 90 km per calendar month, plus best 5K / 10K milestone
+    // times (owner request 2027-01-01, replacing the half-marathon section;
+    // more distances can be added later and update automatically).
+    const [best5k, best10k] = bestMilestones(runs, [5, 10]);
+    const longestRunWorkout = runs.reduce((m, w) => (w.distanceKm || 0) > (m?.distanceKm || 0) ? w : m, undefined as Workout | undefined);
     const longestRun = Math.max(0, ...runs.map(w => w.distanceKm || 0));
     const istToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     const [curY, curM, curD] = istToday.split('-').map(Number);
@@ -322,7 +326,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     return {
       sleep, sleepLast, rhr, rhrBase, hrv, hrvBase, spo2: avg(last7.map(d => d.spo2)),
       steps, stepsPrev: avg(prev7.map(d => d.steps)), load7, load28, ratio,
-      recovery, strain, sleepScore, longest, longestRun, weight,
+      recovery, strain, sleepScore, longest, longestRun, longestRunWorkout, best5k, best10k, weight,
       monthlyRunning, thisMonthKm: thisMonth.km, runsThisMonth: thisMonth.runs,
       prevMonthKm: monthlyRunning[4].km, monthlyGoalKm, monthlyRemainingKm,
       monthlyProjectedKm, kmPerWeekNeeded, daysLeftInMonth,
@@ -348,7 +352,10 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     restingHrAvg7: stats.rhr, restingHrBaseline: stats.rhrBase, hrvAvg7: stats.hrv, hrvBaseline: stats.hrvBase,
     spo2Avg7: stats.spo2, stepsAvg7: stats.steps, stepsPrev7: stats.stepsPrev,
     loadMinutes7: stats.load7, loadMinutesChronicWeekly: stats.load28, acuteChronicRatio: stats.ratio,
-    longestRunKm: stats.longestRun, weightKg: stats.weight, workouts7: stats.workouts7, distanceKm7: stats.distance7,
+    longestRunKm: stats.longestRun,
+    best5kSeconds: stats.best5k?.seconds, best5kPaceSecPerKm: stats.best5k?.paceSecPerKm,
+    best10kSeconds: stats.best10k?.seconds, best10kPaceSecPerKm: stats.best10k?.paceSecPerKm,
+    weightKg: stats.weight, workouts7: stats.workouts7, distanceKm7: stats.distance7,
     monthlyRunKm: stats.thisMonthKm, monthlyRunGoalKm: stats.monthlyGoalKm,
     monthlyRunRemainingKm: stats.monthlyRemainingKm, monthlyRunProjectedKm: stats.monthlyProjectedKm,
     runsThisMonth: stats.runsThisMonth, prevMonthRunKm: stats.prevMonthKm,
@@ -361,7 +368,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     // Only AI successes are cached (12h); a fallback is never stored, so every
     // page load / Refresh retries the AI instead of replaying the fallback.
     const cacheKey = 'pulse-insight-v2-' + (aggregates.date || '') + '-' + aggregates.recovery + '-' + aggregates.strain
-      + '-' + Math.round(aggregates.monthlyRunKm || 0) + '-' + Math.round((aggregates.longestRunKm || 0) * 10);
+      + '-' + Math.round(aggregates.monthlyRunKm || 0) + '-' + (aggregates.best5kSeconds || 0) + '-' + (aggregates.best10kSeconds || 0);
     try {
       const c = localStorage.getItem(cacheKey);
       if (c) {
@@ -523,18 +530,22 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
         </div></section>
 
       <section className="card bioCard span6" style={{ '--accent': '#34d399' } as React.CSSProperties}>
-        <BioHead icon="target" title="Half marathon · single run by Jun 2027"
-          chip={has ? `${Math.min(100, Math.round(stats.longestRun / 21.1 * 100))}% there` : undefined} />
-        <div className="big">{fmt(stats.longestRun, 1)}<span className="unit">/ 21.1 km longest single run</span></div>
-        <div className="progress green"><i style={{ width: `${Math.min(100, stats.longestRun / 21.1 * 100)}%` }} /></div>
-        <p className="note bioContext">{has ? (stats.longestRun >= 21.1
-          ? 'Goal achieved — a single 21.1 km run is in the bank. 🎉'
-          : `${fmt(Math.max(0, 21.1 - stats.longestRun), 1)} km to go on the long run. One continuous run, not cumulative — build it by ≤10% per week.`)
-          : 'Your longest single run will appear here.'}</p>
+        <BioHead icon="medal" title="Milestones · best times"
+          chip={has ? 'Auto-updates' : undefined} />
         <div className="tileGrid">
-          <BioTile label="Remaining" value={`${fmt(Math.max(0, 21.1 - stats.longestRun), 1)} km`} note="On the long run" />
-          <BioTile label="Best pace ≥4 km" value={paceFmt(stats.bestPaceRun?.paceMinPerKm)} note={stats.bestPaceRun?.date || '—'} />
-        </div></section>
+          {([['Best 5K', stats.best5k, 5], ['Best 10K', stats.best10k, 10]] as const).map(([label, m, target]) =>
+            <BioTile key={label} label={label}
+              value={m ? formatRaceTime(m.seconds) : '—'}
+              note={m
+                ? `${formatPaceSec(m.paceSecPerKm)} · ${m.date} · ${m.exactDistance
+                    ? `exact ${fmt(m.sourceDistanceKm, 1)} km run`
+                    : `estimated split from ${fmt(m.sourceDistanceKm, 1)} km run`}`
+                : has
+                  ? `No run ≥${fmt(target * 0.98, 1)} km in loaded window yet · longest ${fmt(stats.longestRun, 1)} km — unlocks automatically`
+                  : 'Appears after your first qualifying run'} />)}
+        </div>
+        <p className="note bioContext">Exact best timings from deduped runs in the loaded window (180 days of Google exercise + Apple workouts). Longer runs contribute their average-pace split, labelled estimated; exact-distance runs use their actual time. New personal bests replace these automatically — more distances can be added later.</p>
+        </section>
 
       <section className="card bioCard span6" style={{ '--accent': '#38bdf8' } as React.CSSProperties}>
         <BioHead icon="calendar" title="Monthly running · 90 km goal"
@@ -602,7 +613,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
       <section className="card bioCard span12" style={{ '--accent': '#fbbf24' } as React.CSSProperties}>
         <BioHead icon="medal" title="Records &amp; totals (loaded window)" chip={has ? `${plural(stats.workouts28, 'workout')} · 28d` : undefined} />
         <div className="tileGrid tileGrid3">
-          <BioTile label="Longest single run" value={`${fmt(stats.longestRun, 1)} km`} note="Goal: 21.1 km by Jun 2027" />
+          <BioTile label="Longest single run" value={`${fmt(stats.longestRun, 1)} km`} note={stats.longestRunWorkout?.date || 'Single continuous run'} />
           <BioTile label="Running this month" value={`${fmt(stats.thisMonthKm, 1)} / 90 km`} note={plural(stats.runsThisMonth, 'run')} />
           <BioTile label="Best pace ≥4 km" value={paceFmt(stats.bestPaceRun?.paceMinPerKm)} note={stats.bestPaceRun?.date || '—'} />
           <BioTile label="Most steps in a day" value={fmt(stats.maxStepsDay?.steps)}
