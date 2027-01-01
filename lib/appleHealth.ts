@@ -149,7 +149,14 @@ export function parseHealthAutoExport(json: any): AppleData {
   const root = json?.data || json || {};
   // Also accept our own aggregate shape {daily,workouts,sleep} (Shortcut-friendly)
   if (Array.isArray(root.daily)) {
-    const daily = root.daily.map((d: any) => cleanRecord<AppleDay>(d))
+    const daily = root.daily.map((d: any) => { const r = cleanRecord<AppleDay>(d); if (!r) return r;
+      // Shortcut Value units are locale-displayed; normalise fractions/litres.
+      for (const k of ['spo2', 'bodyFatPct', 'asymmetryPct'])
+        if (typeof r[k] === 'number' && (r[k] as number) <= 1) r[k] = Math.round((r[k] as number) * 1000) / 10;
+      if (typeof r.waterMl === 'number' && r.waterMl > 0 && r.waterMl < 20) r.waterMl = Math.round(r.waterMl * 1000);
+      if (typeof r.sleepHours === 'number' && (r.sleepHours <= 0 || r.sleepHours > 24)) delete r.sleepHours;
+      if (typeof r.stepLengthCm === 'number' && r.stepLengthCm < 3) r.stepLengthCm = Math.round(r.stepLengthCm * 1000) / 10;
+      return r; })
       .filter((d: AppleDay | null): d is AppleDay => Boolean(d?.date && /^\d{4}-\d{2}-\d{2}/.test(d.date) && Object.keys(d).length > 1));
     const workouts = (Array.isArray(root.workouts) ? root.workouts : []).map((w: any) => cleanRecord<AppleWorkout>(w))
       .filter((w: AppleWorkout | null): w is AppleWorkout => Boolean(w?.date && w?.type));
