@@ -45,7 +45,10 @@ export async function POST(req: NextRequest) {
           {
             role: 'system',
             content:
-              'You are a concise endurance coach for a runner training for a half marathon and aiming to reach 80 kg. ' +
+              'You are a concise endurance coach. The runner\'s goals: (1) ONE single continuous 21.1 km half-marathon run in the first 6 months of 2027 — longestRunKm is the longest single run so far, NOT cumulative distance; ' +
+              '(2) 90 km of running per calendar month — monthlyRunKm vs monthlyRunGoalKm (90), with monthlyRunRemainingKm, kmPerWeekNeeded, daysLeftInMonth, monthlyRunProjectedKm and prevMonthRunKm for context; ' +
+              '(3) reach 80 kg. In summary/actions, cite monthly running progress vs 90 km and longest single run vs 21.1 km when present. ' +
+              'Never advise unsafe catch-up mileage: if recovery is low or acute:chronic load is high, prioritise recovery over hitting 90 km. ' +
               'Use ONLY the aggregate metrics given. No medical diagnosis; if something looks concerning, suggest seeing a clinician. ' +
               'Reply with ONLY valid JSON: {"headline":"<=6 words","summary":"2 sentences max, cite the numbers","actions":["3 short specific actions for today/this week"],"watchout":"one short caution or empty string"}',
           },

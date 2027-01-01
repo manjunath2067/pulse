@@ -147,11 +147,33 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     const longest = Math.max(0, ...workouts.map(w => w.distanceKm || 0));
     const weight = [...daily].reverse().find(d => d.weightKg)?.weightKg;
     const runs = workouts.filter(w => /run/i.test(w.type) && w.distanceKm);
+    // Goals (clarified 2027-01-01): ONE single 21.1 km run in the first 6 months
+    // of 2027 (not cumulative), plus 90 km of running per calendar month.
+    const longestRun = Math.max(0, ...runs.map(w => w.distanceKm || 0));
+    const istToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const [curY, curM, curD] = istToday.split('-').map(Number);
+    const monthlyRunning = Array.from({ length: 6 }, (_, i) => {
+      const d = new Date(Date.UTC(curY, curM - 1 - (5 - i), 1));
+      const key = d.toISOString().slice(0, 7);
+      const monthRuns = runs.filter(w => w.date.slice(0, 7) === key);
+      return { key, label: d.toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' }),
+        km: monthRuns.reduce((s, w) => s + (w.distanceKm || 0), 0), runs: monthRuns.length, current: i === 5 };
+    });
+    const thisMonth = monthlyRunning[5];
+    const daysInMonth = new Date(Date.UTC(curY, curM, 0)).getUTCDate();
+    const monthlyGoalKm = 90;
+    const monthlyRemainingKm = Math.max(0, monthlyGoalKm - thisMonth.km);
+    const daysLeftInMonth = Math.max(1, daysInMonth - curD + 1);
+    const monthlyProjectedKm = curD >= 7 ? thisMonth.km / curD * daysInMonth : undefined;
+    const kmPerWeekNeeded = monthlyRemainingKm / daysLeftInMonth * 7;
     const bestPaceRun = runs.filter(w => (w.distanceKm || 0) >= 4).sort((a, b) => (a.paceMinPerKm || 99) - (b.paceMinPerKm || 99))[0];
     return {
       sleep, sleepLast, rhr, rhrBase, hrv, hrvBase, spo2: avg(last7.map(d => d.spo2)),
       steps, stepsPrev: avg(prev7.map(d => d.steps)), load7, load28, ratio,
-      recovery, strain, sleepScore, longest, weight,
+      recovery, strain, sleepScore, longest, longestRun, weight,
+      monthlyRunning, thisMonthKm: thisMonth.km, runsThisMonth: thisMonth.runs,
+      prevMonthKm: monthlyRunning[4].km, monthlyGoalKm, monthlyRemainingKm,
+      monthlyProjectedKm, kmPerWeekNeeded, daysLeftInMonth,
       sleepTerm, hrvTerm, rhrTerm, loadPenalty, strainLoad, strainMove, sleepSd: sd,
       workouts7: inDays(7).length, distance7: inDays(7).reduce((s, w) => s + (w.distanceKm || 0), 0),
       stepsTotal28: sum(base.map(d => d.steps)), distanceTotal28: sum(base.map(d => d.distanceKm)),
@@ -169,12 +191,17 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
     restingHrAvg7: stats.rhr, restingHrBaseline: stats.rhrBase, hrvAvg7: stats.hrv, hrvBaseline: stats.hrvBase,
     spo2Avg7: stats.spo2, stepsAvg7: stats.steps, stepsPrev7: stats.stepsPrev,
     loadMinutes7: stats.load7, loadMinutesChronicWeekly: stats.load28, acuteChronicRatio: stats.ratio,
-    longestRunKm: stats.longest, weightKg: stats.weight, workouts7: stats.workouts7, distanceKm7: stats.distance7,
+    longestRunKm: stats.longestRun, weightKg: stats.weight, workouts7: stats.workouts7, distanceKm7: stats.distance7,
+    monthlyRunKm: stats.thisMonthKm, monthlyRunGoalKm: stats.monthlyGoalKm,
+    monthlyRunRemainingKm: stats.monthlyRemainingKm, monthlyRunProjectedKm: stats.monthlyProjectedKm,
+    runsThisMonth: stats.runsThisMonth, prevMonthRunKm: stats.prevMonthKm,
+    kmPerWeekNeeded: stats.kmPerWeekNeeded, daysLeftInMonth: stats.daysLeftInMonth,
   } : null, [has, last, stats]);
 
   useEffect(() => {
     if (!aggregates) return;
-    const cacheKey = 'pulse-insight-' + (aggregates.date || '') + '-' + aggregates.recovery + '-' + aggregates.strain;
+    const cacheKey = 'pulse-insight-' + (aggregates.date || '') + '-' + aggregates.recovery + '-' + aggregates.strain
+      + '-' + Math.round(aggregates.monthlyRunKm || 0) + '-' + Math.round((aggregates.longestRunKm || 0) * 10);
     try { const c = localStorage.getItem(cacheKey); if (c) { setInsight(JSON.parse(c)); return; } } catch {}
     setAiLoading(true);
     fetch('/api/insights', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aggregates }) })
@@ -324,17 +351,43 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
           <Stat label="Sleep" value={`${fmt(today?.sleepHours, 1)} h`} note={lastSleep ? `${timeOf(lastSleep.start)} → ${timeOf(lastSleep.end)}` : undefined} />
         </div></section>
 
-      <section className="card span6"><div className="label">Training load</div>
+      <section className="card span12"><div className="label">Training load</div>
         <div className="big">{fmt(stats.load7)}<span className="unit"> min this week</span></div>
         <p className="note">Chronic {fmt(stats.load28)} min/week · acute:chronic {fmt(stats.ratio, 2)} (sweet spot 0.8–1.3) · {stats.workouts7} workouts, {fmt(stats.distance7, 1)} km</p>
         <div className="progress"><i style={{ width: `${Math.min(100, stats.ratio ? stats.ratio / 1.5 * 100 : 0)}%` }} /></div>
         <p className="note">Zone minutes today: fat burn {fmt(today?.zoneFatBurn)} · cardio {fmt(today?.zoneCardio)} · peak {fmt(today?.zonePeak)}{today?.sedentaryMinutes ? ` · sedentary ${dur(today.sedentaryMinutes)}` : ''}</p></section>
 
-      <section className="card span6"><div className="label">Road to half marathon</div>
-        <div className="big">{fmt(stats.longest, 1)}<span className="unit"> / 21.1 km longest</span></div>
-        <div className="progress green"><i style={{ width: `${Math.min(100, stats.longest / 21.1 * 100)}%` }} /></div>
-        <p className="note">{has ? `${fmt(Math.max(0, 21.1 - stats.longest), 1)} km to go. Build the long run by ≤10% per week.` : 'Your longest workout will appear here.'}
+      <section className="card span6"><div className="label">Half marathon · single run by Jun 2027</div>
+        <div className="big">{fmt(stats.longestRun, 1)}<span className="unit"> / 21.1 km longest single run</span></div>
+        <div className="progress green"><i style={{ width: `${Math.min(100, stats.longestRun / 21.1 * 100)}%` }} /></div>
+        <p className="note">{has ? (stats.longestRun >= 21.1
+          ? 'Goal achieved — a single 21.1 km run is in the bank. 🎉'
+          : `${fmt(Math.max(0, 21.1 - stats.longestRun), 1)} km to go on the long run. One continuous run, not cumulative — build it by ≤10% per week.`)
+          : 'Your longest single run will appear here.'}
           {stats.bestPaceRun ? ` Best pace (≥4 km): ${paceFmt(stats.bestPaceRun.paceMinPerKm)} on ${stats.bestPaceRun.date}.` : ''}</p></section>
+
+      <section className="card span6"><div className="label">Monthly running · 90 km goal</div>
+        <div className="big">{fmt(stats.thisMonthKm, 1)}<span className="unit"> / 90 km this month</span></div>
+        <div className="progress green"><i style={{ width: `${Math.min(100, stats.thisMonthKm / 90 * 100)}%` }} /></div>
+        <p className="note">{has ? (stats.monthlyRemainingKm <= 0
+          ? `Goal smashed — ${stats.runsThisMonth} runs this month. 🎉`
+          : `${fmt(stats.monthlyRemainingKm, 1)} km to go in ${stats.daysLeftInMonth} days (~${fmt(stats.kmPerWeekNeeded, 1)} km/week) · ${stats.runsThisMonth} runs so far.`)
+          : 'Running distance this month will appear here.'}
+          {stats.monthlyProjectedKm !== undefined ? ` On pace for ~${fmt(stats.monthlyProjectedKm)} km.` : ''}</p>
+        <div className="monthChart" role="img" aria-label={`Monthly running kilometres, last 6 months, goal 90 km: ${stats.monthlyRunning.map(m => `${m.label} ${fmt(m.km, 1)}`).join(', ')}`}>
+          {stats.monthlyRunning.map(m => {
+            const scale = Math.max(90, ...stats.monthlyRunning.map(x => x.km)) * 1.12;
+            return <div className="monthCol" key={m.key}>
+              <div className="monthKm">{fmt(m.km)}</div>
+              <div className="monthBarWrap">
+                <div className="monthGoalLine" style={{ bottom: `${90 / scale * 100}%` }} />
+                <div className={m.current ? 'monthBar current' : 'monthBar'} style={{ height: `${Math.max(2, m.km / scale * 100)}%` }} />
+              </div>
+              <div className={m.current ? 'monthLabel current' : 'monthLabel'}>{m.label}</div>
+            </div>;
+          })}
+        </div>
+        <p className="note">Dashed line = 90 km goal · run workouts only, calendar months (IST).</p></section>
 
       <section className="card span4"><div className="label">Steps · 7-day avg</div><div className="big">{fmt(stats.steps)}</div>
         <p className="note">{stats.steps && stats.stepsPrev ? `${stats.steps >= stats.stepsPrev ? '▲' : '▼'} vs previous week (${fmt(stats.stepsPrev)})` : 'Daily movement'}</p>
@@ -360,7 +413,8 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
 
       <section className="card span12"><h2>Records &amp; totals (loaded window)</h2>
         <div className="statGrid">
-          <Stat label="Longest workout" value={`${fmt(stats.longest, 1)} km`} />
+          <Stat label="Longest single run" value={`${fmt(stats.longestRun, 1)} km`} note="Goal: 21.1 km by Jun 2027" />
+          <Stat label="Running this month" value={`${fmt(stats.thisMonthKm, 1)} / 90 km`} note={`${stats.runsThisMonth} runs`} />
           <Stat label="Best pace ≥4 km" value={paceFmt(stats.bestPaceRun?.paceMinPerKm)} note={stats.bestPaceRun?.date} />
           <Stat label="Most steps in a day" value={fmt(stats.maxStepsDay?.steps)} note={stats.maxStepsDay?.date} />
           <Stat label="Workouts · 28 days" value={fmt(stats.workouts28)} note={`${fmt(stats.distanceTotal28, 1)} km total distance`} />

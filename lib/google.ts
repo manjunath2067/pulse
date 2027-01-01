@@ -68,7 +68,9 @@ export async function fetchHealth(sessionIn:Session){
   L('body-fat',`body_fat.sample_time.physical_time >= "${iso}"`),
   L('blood-glucose',`blood_glucose.sample_time.physical_time >= "${iso}"`),
   L('oxygen-saturation',`oxygen_saturation.sample_time.physical_time >= "${new Date(Date.now()-14*864e5).toISOString()}"`,1000),
-  L('exercise',`exercise.interval.civil_start_time >= "${date}"`,25),
+  // Exercise: 180 days / 100 sessions so monthly running (90 km goal, 6-month
+  // chart) and longest single run are not truncated by the 90-day daily window.
+  L('exercise',`exercise.interval.civil_start_time >= "${new Date(Date.now()-180*864e5).toISOString().slice(0,10)}"`,100),
  ]);
  const daily=new Map<string,any>();
  const set=(d:string,k:string,v?:number)=>{if(!d||v===undefined||!isFinite(v))return;const o=daily.get(d)||{date:d};o[k]=v;daily.set(d,o);};

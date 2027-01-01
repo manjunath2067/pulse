@@ -7,6 +7,9 @@ export type Aggregates = {
   stepsAvg7?: number; stepsPrev7?: number;
   loadMinutes7?: number; loadMinutesChronicWeekly?: number; acuteChronicRatio?: number;
   longestRunKm?: number; halfMarathonKm?: number;
+  monthlyRunKm?: number; monthlyRunGoalKm?: number; monthlyRunRemainingKm?: number;
+  monthlyRunProjectedKm?: number; runsThisMonth?: number; prevMonthRunKm?: number;
+  kmPerWeekNeeded?: number; daysLeftInMonth?: number;
   weightKg?: number; weightTargetKg?: number;
   workouts7?: number; distanceKm7?: number;
 };
@@ -31,6 +34,11 @@ export function cleanAggregates(input: unknown): Aggregates {
     loadMinutes7: num('loadMinutes7', 0), loadMinutesChronicWeekly: num('loadMinutesChronicWeekly', 0),
     acuteChronicRatio: num('acuteChronicRatio', 2),
     longestRunKm: num('longestRunKm'), halfMarathonKm: 21.1,
+    monthlyRunKm: num('monthlyRunKm'), monthlyRunGoalKm: 90,
+    monthlyRunRemainingKm: num('monthlyRunRemainingKm'),
+    monthlyRunProjectedKm: num('monthlyRunProjectedKm', 0),
+    runsThisMonth: num('runsThisMonth', 0), prevMonthRunKm: num('prevMonthRunKm'),
+    kmPerWeekNeeded: num('kmPerWeekNeeded'), daysLeftInMonth: num('daysLeftInMonth', 0),
     weightKg: num('weightKg'), weightTargetKg: 80,
     workouts7: num('workouts7', 0), distanceKm7: num('distanceKm7'),
   };
@@ -45,9 +53,22 @@ export function ruleInsight(a: Aggregates): Insight {
   if (a.sleepHoursAvg7 !== undefined && a.sleepHoursAvg7 < 7) actions.push(`Sleep is averaging ${a.sleepHoursAvg7} h — lights-out 30 minutes earlier is your biggest recovery lever.`);
   else if (a.sleepHoursAvg7 !== undefined) actions.push(`Sleep base (${a.sleepHoursAvg7} h avg) looks solid — protect it on long-run days.`);
   if (a.acuteChronicRatio !== undefined && a.acuteChronicRatio > 1.4) actions.push('Training load spiked this week — insert a recovery day before the next hard session.');
-  else if (a.longestRunKm !== undefined) actions.push(a.longestRunKm >= 16
-    ? `Longest run ${a.longestRunKm} km — in striking distance of 21.1 km. Practise race fueling on long runs.`
-    : `Longest run ${a.longestRunKm} km — grow the weekly long run by ≤10% toward 18–19 km.`);
+  // Running goals: 90 km this calendar month + one single 21.1 km run by Jun 2027.
+  if (a.monthlyRunKm !== undefined) {
+    const monthly = a.monthlyRunKm >= 90
+      ? `Monthly running goal done: ${a.monthlyRunKm}/90 km this month 🎉`
+      : `Running ${a.monthlyRunKm}/90 km this month — ${a.monthlyRunRemainingKm ?? Math.max(0, 90 - a.monthlyRunKm)} km left` +
+        (a.kmPerWeekNeeded !== undefined ? ` (~${a.kmPerWeekNeeded} km/week needed)` : '') +
+        (a.monthlyRunProjectedKm !== undefined ? `, on pace for ~${a.monthlyRunProjectedKm} km` : '');
+    const single = a.longestRunKm !== undefined
+      ? (a.longestRunKm >= 21.1
+        ? 'single-run half marathon goal achieved 🎉'
+        : `longest single run ${a.longestRunKm} km toward one 21.1 km run by Jun 2027 — grow the long run ≤10%/week`)
+      : '';
+    actions.push(single ? `${monthly}; ${single}.` : `${monthly}.`);
+  } else if (a.longestRunKm !== undefined) actions.push(a.longestRunKm >= 16
+    ? `Longest single run ${a.longestRunKm} km — in striking distance of 21.1 km. Practise race fueling on long runs.`
+    : `Longest single run ${a.longestRunKm} km — grow the weekly long run by ≤10% toward 18–19 km.`);
   if (a.weightKg !== undefined && a.weightKg > 80) actions.push(`Weight ${a.weightKg} kg, ${(a.weightKg - 80).toFixed(1)} kg to the 80 kg target — consistency over crash cuts.`);
   const bits: string[] = [];
   if (a.recovery !== undefined) bits.push(`Recovery ${a.recovery}%`);
@@ -55,6 +76,8 @@ export function ruleInsight(a: Aggregates): Insight {
   if (a.restingHrAvg7 !== undefined) bits.push(`resting HR ${a.restingHrAvg7} bpm`);
   if (a.hrvAvg7 !== undefined) bits.push(`HRV ${a.hrvAvg7} ms`);
   if (a.loadMinutes7 !== undefined) bits.push(`${a.loadMinutes7} training min this week`);
+  if (a.monthlyRunKm !== undefined) bits.push(`running ${a.monthlyRunKm}/90 km this month`);
+  if (a.longestRunKm !== undefined) bits.push(`longest single run ${a.longestRunKm}/21.1 km`);
   return {
     headline,
     summary: bits.length ? `${bits.join(' · ')}. ${headline === 'Primed for progress' ? 'Your body is absorbing the load well.' : 'Small, consistent adjustments beat hero weeks.'}` : 'Connect Google Health to unlock personalised insights.',

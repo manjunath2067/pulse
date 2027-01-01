@@ -2,7 +2,18 @@
 
 Private Next.js athlete dashboard for Manjunath: recovery readiness, training load,
 sleep, resting HR / HRV / SpO₂, steps & calories trends, weight toward 80 kg,
-road to half marathon, workouts and rule-based coach insights.
+running goals, workouts and AI/rule-based coach insights.
+
+## Running goals (clarified 2027-01-01)
+- **Half marathon = one single continuous 21.1 km run** in the first 6 months
+  of 2027 (by Jun 2027) — progress is the longest *single* run, not cumulative.
+- **90 km of running per calendar month** — dashboard shows current-month
+  progress vs 90 km (remaining, km/week needed, pace projection after day 7)
+  and a last-6-months bar chart. Run-type workouts only, IST calendar months,
+  merged/deduped across Google Health + Apple Health. Google exercise fetch
+  covers 180 days / 100 sessions so monthly history is not truncated.
+- Both goals are passed to the AI coach (aggregate monthly km vs 90, longest
+  single run vs 21.1) and the rule-based fallback.
 
 > Note: this replaces the Nov 2026 Python/FastAPI + static Pulse code in this repo
 > (history preserved in git). Deployed on Vercel from this repository.
