@@ -24,7 +24,7 @@ h1,h2,h3{font-family:var(--font-sora),var(--font-manrope),sans-serif;margin:0;le
 .wrap{max-width:1080px;margin:auto;padding:22px 18px 64px}
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:6px 2px 20px}
 .brand{display:flex;align-items:center;gap:10px;font-family:var(--font-sora);font-weight:800;font-size:22px;letter-spacing:-.03em}
-.brandMark{width:26px;height:26px;border-radius:9px;background:conic-gradient(from 210deg,var(--green),var(--blue),var(--violet),var(--orange),var(--green));box-shadow:0 6px 20px rgba(56,189,248,.35)}
+.brandMark{width:26px;height:26px;border-radius:8px;display:block;box-shadow:0 6px 20px rgba(16,185,129,.30)}
 .topActions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
 .chip{appearance:none;border:1px solid var(--line);background:var(--panel);color:var(--text);backdrop-filter:blur(14px);
   padding:9px 16px;border-radius:999px;font:inherit;font-size:14px;font-weight:700;text-decoration:none;cursor:pointer;transition:transform .15s,border-color .15s}

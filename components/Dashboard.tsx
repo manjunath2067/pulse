@@ -275,7 +275,7 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
 
   return <main className="wrap" id="home">
     <header className="topbar">
-      <div className="brand"><span className="brandMark" />Pulse</div>
+      <div className="brand"><img className="brandMark" src="/icon.svg" alt="" width={26} height={26} />Pulse</div>
       <div className="topActions">
         <button className="chip" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? '☀ Light' : '🌙 Dark'}</button>
         {signedIn ? <><a className="chip" href="/" aria-label="Refresh data">↻ Refresh</a><a className="chip" href="/api/auth/logout">Sign out</a></>
