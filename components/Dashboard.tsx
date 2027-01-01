@@ -84,6 +84,60 @@ function MacroBar({ label, grams, kcalPerG, totalKcal, color }: { label: string;
   </div>;
 }
 
+/* ---- Biology visual upgrade: icon headers, tiles, gauges, stage bar ---- */
+const BIO_ICONS: Record<string, React.ReactNode> = {
+  moon: <path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5Z" />,
+  heart: <path d="M12 20.5S3.5 15.4 3.5 9.6A4.6 4.6 0 0 1 12 6.7a4.6 4.6 0 0 1 8.5 2.9c0 5.8-8.5 10.9-8.5 10.9Z" />,
+  scale: <><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M9 9.5a3.2 3.2 0 0 1 6 0" /><path d="M12 9.5 13.8 7" /></>,
+  food: <><path d="M7 3v7M4.5 3v4a2.5 2.5 0 0 0 5 0V3M7 12.5V21" /><path d="M17 3c-1.8 1.6-2.6 4-2.6 6.4 0 2 .9 3.1 2.6 3.1V21" /></>,
+  drop: <path d="M12 3.5s6.5 7 6.5 11.4a6.5 6.5 0 0 1-13 0C5.5 10.5 12 3.5 12 3.5Z" />,
+  walk: <><circle cx="13.5" cy="4" r="1.9" /><path d="M12.5 7.5 10 11l2.2 2.4.8 4.6M10 11l-2.8 1.6M12.2 13.4l-2.7 2.1-1 4.5M12.5 7.5l2.6 2 2.4.6" /></>,
+  glucose: <><path d="M12 3.5s6.5 7 6.5 11.4a6.5 6.5 0 0 1-13 0C5.5 10.5 12 3.5 12 3.5Z" /><path d="M8.8 14.5h2l1-2 1.4 3.4 1-1.4h1.2" /></>,
+};
+function BioHead({ icon, title, chip }: { icon: string; title: React.ReactNode; chip?: string }) {
+  return <div className="cardHead">
+    <span className="bioIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{BIO_ICONS[icon]}</svg></span>
+    <div className="label cardHeadLabel">{title}</div>
+    {chip && <span className="bioChip">{chip}</span>}
+  </div>;
+}
+function MiniSpark({ data, k, color }: { data: Day[]; k: keyof Day; color: string }) {
+  const vals = data.slice(-14).map(d => Number(d[k] || 0)).filter(v => v > 0);
+  if (vals.length < 2) return null;
+  const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
+  const pts = vals.map((v, i) => [i / (vals.length - 1) * 100, 26 - ((v - min) / span) * 20] as const);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+  const id = `ms-${String(k)}`;
+  return <svg viewBox="0 0 100 30" preserveAspectRatio="none" className="miniSpark" aria-hidden="true">
+    <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stopColor={color} stopOpacity=".32" /><stop offset="100%" stopColor={color} stopOpacity="0" />
+    </linearGradient></defs>
+    <path d={`${line} L100,30 L0,30 Z`} fill={`url(#${id})`} />
+    <path d={line} fill="none" stroke={color} strokeWidth="1.7" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+    <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="2" fill={color} />
+  </svg>;
+}
+// Delta pill vs baseline; `goodWhen` says which direction is favourable.
+function Delta({ value, unit, goodWhen, suffix }: { value?: number; unit: string; goodWhen: 'up' | 'down'; suffix?: string }) {
+  if (value === undefined || !isFinite(value) || Math.abs(value) < 0.05) return null;
+  const good = goodWhen === 'up' ? value > 0 : value < 0;
+  return <span className={good ? 'delta good' : 'delta bad'}>{value > 0 ? '▲' : '▼'} {fmt(Math.abs(value), Math.abs(value) < 10 ? 1 : 0)} {unit}{suffix || ''}</span>;
+}
+function Gauge({ value, min, max, color, left, right }: { value?: number; min: number; max: number; color: string; left: string; right: string }) {
+  const p = value === undefined ? 0 : Math.max(0, Math.min(100, (value - min) / (max - min) * 100));
+  return <div className="gauge" aria-hidden="true">
+    <div className="gaugeTrack"><i style={{ width: `${p}%`, background: color }} />
+      {value !== undefined && <span className="gaugeDot" style={{ left: `${p}%`, background: color }} />}</div>
+    <div className="gaugeEnds"><span>{left}</span><span>{right}</span></div>
+  </div>;
+}
+function BioTile({ label, value, note, children }: { label: string; value: string; note?: React.ReactNode; children?: React.ReactNode }) {
+  return <div className="bioTile"><div className="label">{label}</div>
+    <div className="bioTileValue">{value}</div>
+    {note && <div className="bioTileNote">{note}</div>}
+    {children}</div>;
+}
+
 export default function Dashboard({ configured, signedIn }: { configured: boolean; signedIn: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [msg, setMsg] = useState('');
@@ -436,71 +490,168 @@ export default function Dashboard({ configured, signedIn }: { configured: boolea
 
     <h2 className="sectionTitle" id="biology">Biology</h2>
     <div className="grid">
-      <section className="card span6"><div className="label">Sleep detail · last night</div>
-        <div className="big">{fmt(lastSleep?.minutes !== undefined ? lastSleep.minutes / 60 : stats.sleepLast, 1)}<span className="unit"> h asleep</span></div>
-        <div className="statGrid small">
-          <Stat label="Bed → wake" nowrap value={lastSleep ? `${timeOf(lastSleep.start)} → ${timeOf(lastSleep.end)}` : '—'} />
-          <Stat label="Efficiency" value={lastSleep?.efficiency ? `${fmt(lastSleep.efficiency, 1)}%` : '—'} />
-          <Stat label="Awake in bed" value={dur(lastSleep?.minutesAwake)} note={lastSleep?.awakenings ? `${lastSleep.awakenings} short awakenings` : undefined} />
-          <Stat label="Time to fall asleep" value={dur(lastSleep?.minutesToFallAsleep)} />
-          {lastSleep?.deepMin !== undefined && <div className="sleepStages">
-            <div className="stat"><div className="label">Deep</div><div className="statValue nowrap">{dur(lastSleep.deepMin)}</div></div>
-            <div className="stat"><div className="label">REM</div><div className="statValue nowrap">{dur(lastSleep.remMin)}</div></div>
-            <div className="stat"><div className="label">Light</div><div className="statValue nowrap">{dur(lastSleep.lightMin)}</div></div>
-          </div>}
-          <Stat label="7-day avg" value={`${fmt(stats.sleep, 1)} h`} note="Target 7.5–8.5 h" />
+      <section className="card bioCard span6" style={{ '--accent': '#818cf8' } as React.CSSProperties}>
+        <BioHead icon="moon" title="Sleep detail · last night" chip={has ? `Sleep ${stats.sleepScore}%` : undefined} />
+        <div className="big">{fmt(lastSleep?.minutes !== undefined ? lastSleep.minutes / 60 : stats.sleepLast, 1)}<span className="unit">h asleep</span></div>
+        <p className="note bioContext">{stats.sleepLast
+          ? stats.sleepLast >= 8 ? 'Full 8 h banked — recovery gets its best fuel tonight too.'
+            : `${fmt(8 - stats.sleepLast, 1)} h short of the 8 h need · 7-day avg ${fmt(stats.sleep, 1)} h (target 7.5–8.5 h).`
+          : 'Sleep stages and score context appear after a tracked night.'}</p>
+        {(() => {
+          const deep = lastSleep?.deepMin || 0, rem = lastSleep?.remMin || 0, light = lastSleep?.lightMin || 0, awake = lastSleep?.minutesAwake || 0;
+          const total = deep + rem + light + awake;
+          if (!total) return null;
+          const stages = [
+            { name: 'Deep', min: deep, color: '#6366f1' },
+            { name: 'REM', min: rem, color: '#38bdf8' },
+            { name: 'Light', min: light, color: '#a5b4fc' },
+            { name: 'Awake', min: awake, color: '#fb923c' },
+          ].filter(s => s.min > 0);
+          return <>
+            <div className="stageBar" role="img" aria-label={`Sleep stages: ${stages.map(s => `${s.name} ${dur(s.min)}`).join(', ')}`}>
+              {stages.map(s => <i key={s.name} style={{ width: `${s.min / total * 100}%`, background: s.color }} />)}
+            </div>
+            <div className="stageLegend">
+              {stages.map(s => <div className="stageItem" key={s.name}>
+                <span className="stageDot" style={{ background: s.color }} />
+                <span className="stageName">{s.name}</span>
+                <b>{dur(s.min)}</b><span className="stagePct">{Math.round(s.min / total * 100)}%</span>
+              </div>)}
+            </div>
+          </>;
+        })()}
+        <div className="tileGrid">
+          <BioTile label="Bed → wake" value={lastSleep ? `${timeOf(lastSleep.start)} → ${timeOf(lastSleep.end)}` : '—'} />
+          <BioTile label="Efficiency" value={lastSleep?.efficiency ? `${fmt(lastSleep.efficiency, 1)}%` : '—'}
+            note={lastSleep?.efficiency ? (lastSleep.efficiency >= 90 ? 'Excellent — little time lost in bed' : lastSleep.efficiency >= 85 ? 'Good sleep efficiency' : 'Room to tighten bedtime routine') : undefined}>
+            {lastSleep?.efficiency ? <Gauge value={lastSleep.efficiency} min={70} max={100} color="linear-gradient(90deg,#6366f1,#38bdf8)" left="70%" right="100%" /> : null}
+          </BioTile>
+          <BioTile label="Awake in bed" value={dur(lastSleep?.minutesAwake)}
+            note={lastSleep?.awakenings ? `${lastSleep.awakenings} short awakenings` : undefined} />
+          <BioTile label="Time to fall asleep" value={dur(lastSleep?.minutesToFallAsleep)}
+            note={lastSleep?.minutesToFallAsleep !== undefined ? (lastSleep.minutesToFallAsleep <= 20 ? 'Falls asleep quickly' : 'Wind-down may help') : undefined} />
         </div>
         <Spark data={daily} k="sleepHours" color="#818cf8" /></section>
 
-      <section className="card span6"><div className="label">Heart detail</div>
-        <div className="big">{fmt(stats.rhr)}<span className="unit"> bpm resting</span></div>
-        <div className="statGrid small">
-          <Stat label="HRV · 7-day avg" value={`${fmt(stats.hrv)} ms`} note={stats.hrvBase ? `Baseline ${fmt(stats.hrvBase)} ms` : undefined} />
-          <Stat label="SpO₂ · 7-day avg" value={`${fmt(stats.spo2, 1)}%`} note={today?.spo2Low ? `Low ${fmt(today.spo2Low, 1)}%` : undefined} />
-          <Stat label="HR today avg / low / peak" nowrap value={today?.hrAvg ? `${fmt(today.hrAvg)} / ${fmt(today.hrMin)} / ${fmt(today.hrMax)}` : '—'} />
-          <Stat label="Respiratory rate" value={today?.respiratoryRate ? `${fmt(today.respiratoryRate, 1)} /min` : '—'} />
-          <Stat label="Skin temperature" value={today?.skinTempC ? `${fmt(today.skinTempC, 1)} °C` : '—'} note={today?.skinTempBaselineC ? `Baseline ${fmt(today.skinTempBaselineC, 1)} °C` : undefined} />
-          <Stat label="VO₂ max" value={today?.vo2Max ? fmt(today.vo2Max, 1) : '—'} note="ml/kg/min" />
+      <section className="card bioCard span6" style={{ '--accent': '#fb7185' } as React.CSSProperties}>
+        <BioHead icon="heart" title="Heart detail" chip={stats.rhrLatest ? `Latest ${fmt(stats.rhrLatest)} bpm` : undefined} />
+        <div className="bigRow">
+          <div className="big">{fmt(stats.rhr)}<span className="unit">bpm resting</span></div>
+          <Delta value={stats.rhr && stats.rhrBase ? stats.rhr - stats.rhrBase : undefined} unit="bpm" goodWhen="down" suffix=" vs baseline" />
+        </div>
+        <p className="note bioContext">{stats.rhrBase ? `28-day baseline ${fmt(stats.rhrBase)} bpm · 7-day average shown. Lower resting HR at the same load usually means better recovery.` : 'Resting HR trend appears with more days of data.'}</p>
+        <div className="tileGrid">
+          <BioTile label="HRV · 7-day avg" value={`${fmt(stats.hrv)} ms`}
+            note={<>{stats.hrvBase ? `Baseline ${fmt(stats.hrvBase)} ms ` : ''}<Delta value={stats.hrv && stats.hrvBase ? stats.hrv - stats.hrvBase : undefined} unit="ms" goodWhen="up" /></>}>
+            <MiniSpark data={daily} k="hrv" color="#34d399" />
+          </BioTile>
+          <BioTile label="SpO₂ · 7-day avg" value={`${fmt(stats.spo2, 1)}%`}
+            note={today?.spo2Low ? `Low ${fmt(today.spo2Low, 1)}% today` : 'Blood oxygen saturation'}>
+            <Gauge value={stats.spo2} min={90} max={100} color="linear-gradient(90deg,#fb923c,#34d399)" left="90%" right="100%" />
+          </BioTile>
+          <BioTile label="HR today · avg / low / peak" value={today?.hrAvg ? `${fmt(today.hrAvg)} / ${fmt(today.hrMin)} / ${fmt(today.hrMax)}` : '—'}
+            note="beats per minute">
+            {today?.hrAvg && today?.hrMin && today?.hrMax ? (() => {
+              const lo = Math.min(today.hrMin, 45), hi = Math.max(today.hrMax, 170);
+              const pos = (v: number) => `${Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100))}%`;
+              return <div className="rangeBar" aria-hidden="true">
+                <i style={{ left: pos(today.hrMin), width: `calc(${pos(today.hrMax)} - ${pos(today.hrMin)})` }} />
+                <span className="gaugeDot" style={{ left: pos(today.hrAvg), background: '#fb7185' }} />
+              </div>;
+            })() : null}
+          </BioTile>
+          <BioTile label="Respiratory rate" value={today?.respiratoryRate ? `${fmt(today.respiratoryRate, 1)} /min` : '—'}
+            note="Breaths per minute">
+            <MiniSpark data={daily} k="respiratoryRate" color="#38bdf8" />
+          </BioTile>
+          <BioTile label="Skin temperature" value={today?.skinTempC ? `${fmt(today.skinTempC, 1)} °C` : '—'}
+            note={<>{today?.skinTempBaselineC ? `Baseline ${fmt(today.skinTempBaselineC, 1)} °C ` : ''}<Delta value={today?.skinTempC && today?.skinTempBaselineC ? today.skinTempC - today.skinTempBaselineC : undefined} unit="°C" goodWhen="down" /></>}>
+            <MiniSpark data={daily} k="skinTempC" color="#fb923c" />
+          </BioTile>
+          <BioTile label="VO₂ max" value={today?.vo2Max ? fmt(today.vo2Max, 1) : '—'} note="ml/kg/min · aerobic fitness">
+            <Gauge value={today?.vo2Max} min={30} max={60} color="linear-gradient(90deg,#38bdf8,#34d399)" left="30" right="60" />
+          </BioTile>
         </div>
         <Spark data={daily} k="restingHr" color="#fb7185" /></section>
 
-      <section className="card span4"><div className="label">Weight → 80 kg</div>
-        <div className="big">{fmt(stats.weight, 1)}<span className="unit"> kg</span></div>
-        <div className="progress green"><i style={{ width: `${stats.weight ? Math.max(0, Math.min(100, (95 - stats.weight) / 15 * 100)) : 0}%` }} /></div>
-        <p className="note">{stats.weight ? `${fmt(Math.max(0, stats.weight - 80), 1)} kg to target.` : 'No weight records yet — log weight in Google Health/Fitbit.'}
-          {bmi ? ` BMI ${fmt(bmi, 1)} (height ${fmt(merged.heightCm)} cm).` : ''}{today?.bodyFatPct ? ` Body fat ${fmt(today.bodyFatPct, 1)}%.` : ''}</p>
+      <section className="card bioCard span4" style={{ '--accent': '#fb923c' } as React.CSSProperties}>
+        <BioHead icon="scale" title="Weight → 80 kg" chip={stats.weight && stats.weight <= 80 ? 'Goal hit 🎉' : stats.weight ? `${fmt(stats.weight - 80, 1)} kg to go` : undefined} />
+        <div className="big">{fmt(stats.weight, 1)}<span className="unit">kg</span></div>
+        {stats.weight ? <>
+          <div className="weightScale" role="img" aria-label={`Weight ${fmt(stats.weight, 1)} kilograms, target 80 kilograms`}>
+            <div className="weightTrack"><i style={{ width: `${Math.max(0, Math.min(100, (95 - stats.weight) / 15 * 100))}%` }} />
+              <span className="gaugeDot weightDot" style={{ left: `${Math.max(0, Math.min(100, (95 - stats.weight) / 15 * 100))}%` }} /></div>
+            <div className="gaugeEnds"><span>95 kg</span><span className="weightTarget">🎯 80 kg</span></div>
+          </div>
+          <div className="chipRow">
+            {bmi ? <span className="bioChip soft">BMI {fmt(bmi, 1)}{merged.heightCm ? ` · ${fmt(merged.heightCm)} cm` : ''}</span> : null}
+            {today?.bodyFatPct ? <span className="bioChip soft">Body fat {fmt(today.bodyFatPct, 1)}%</span> : null}
+            <span className="bioChip soft">{stats.weight <= 80 ? 'At target — maintain' : 'Steady deficit + protein wins'}</span>
+          </div>
+        </> : <p className="note">No weight records yet — log weight in Google Health/Fitbit.</p>}
         <Spark data={daily} k="weightKg" color="#fb923c" /></section>
 
-      <section className="card span8"><div className="label">Nutrition · today · <AppleIcon /> Apple Health</div>
-        {today?.foodKcal ? <>
-          <div className="big">{fmt(today.foodKcal)}<span className="unit"> kcal eaten</span></div>
-          {(() => { const mk = (today.proteinG || 0) * 4 + (today.carbsG || 0) * 4 + (today.fatG || 0) * 9; return <>
-            <MacroBar label="Protein" grams={today.proteinG} kcalPerG={4} totalKcal={mk} color="linear-gradient(90deg,#34d399,#38bdf8)" />
-            <MacroBar label="Carbs" grams={today.carbsG} kcalPerG={4} totalKcal={mk} color="linear-gradient(90deg,#fbbf24,#fb923c)" />
-            <MacroBar label="Fat" grams={today.fatG} kcalPerG={9} totalKcal={mk} color="linear-gradient(90deg,#fb7185,#818cf8)" />
-          </>; })()}
-          {(today.fiberG || today.sugarG) ? <p className="note">{today.fiberG ? `Fiber ${fmt(today.fiberG)} g` : ''}{today.fiberG && today.sugarG ? ' · ' : ''}{today.sugarG ? `Sugar ${fmt(today.sugarG)} g` : ''}</p> : null}
-          <p className="note">7-day avg {fmt(avg(daily.slice(-7).map(d => d.foodKcal)))} kcal · protein {fmt(avg(daily.slice(-7).map(d => d.proteinG)))} g/day</p>
-        </> : <><div className="big">—</div><p className="note">No food log yet today. Food and water sync automatically from Apple Health (Pulse Sync shortcut).</p></>}
+      <section className="card bioCard span8" style={{ '--accent': '#fbbf24' } as React.CSSProperties}>
+        <BioHead icon="food" title={<>Nutrition · today · <AppleIcon /> Apple Health</>}
+          chip={today?.proteinG ? `Protein ${fmt(today.proteinG)} g` : undefined} />
+        {today?.foodKcal ? (() => {
+          const pK = (today.proteinG || 0) * 4, cK = (today.carbsG || 0) * 4, fK = (today.fatG || 0) * 9;
+          const mk = pK + cK + fK;
+          const C = 2 * Math.PI * 42;
+          const seg = (kcal: number) => mk ? kcal / mk * C : 0;
+          return <div className="nutritionLayout">
+            <div className="donutWrap" role="img" aria-label={`Macro split: protein ${mk ? Math.round(pK / mk * 100) : 0} percent, carbs ${mk ? Math.round(cK / mk * 100) : 0} percent, fat ${mk ? Math.round(fK / mk * 100) : 0} percent`}>
+              <svg viewBox="0 0 110 110" className="donut">
+                <circle cx="55" cy="55" r="42" className="donutTrack" />
+                <circle cx="55" cy="55" r="42" className="donutSeg" stroke="#34d399" strokeDasharray={`${seg(pK)} ${C}`} strokeDashoffset={C * 0.25} />
+                <circle cx="55" cy="55" r="42" className="donutSeg" stroke="#fbbf24" strokeDasharray={`${seg(cK)} ${C}`} strokeDashoffset={C * 0.25 - seg(pK)} />
+                <circle cx="55" cy="55" r="42" className="donutSeg" stroke="#fb7185" strokeDasharray={`${seg(fK)} ${C}`} strokeDashoffset={C * 0.25 - seg(pK) - seg(cK)} />
+              </svg>
+              <div className="donutCenter"><b>{fmt(today.foodKcal)}</b><span>kcal eaten</span></div>
+            </div>
+            <div className="nutritionBars">
+              <MacroBar label="Protein" grams={today.proteinG} kcalPerG={4} totalKcal={mk} color="linear-gradient(90deg,#34d399,#38bdf8)" />
+              <MacroBar label="Carbs" grams={today.carbsG} kcalPerG={4} totalKcal={mk} color="linear-gradient(90deg,#fbbf24,#fb923c)" />
+              <MacroBar label="Fat" grams={today.fatG} kcalPerG={9} totalKcal={mk} color="linear-gradient(90deg,#fb7185,#818cf8)" />
+              <div className="chipRow">
+                {today.fiberG ? <span className="bioChip soft">Fiber {fmt(today.fiberG)} g</span> : null}
+                {today.sugarG ? <span className="bioChip soft">Sugar {fmt(today.sugarG)} g</span> : null}
+                <span className="bioChip soft">7-day avg {fmt(avg(daily.slice(-7).map(d => d.foodKcal)))} kcal · protein {fmt(avg(daily.slice(-7).map(d => d.proteinG)))} g/day</span>
+              </div>
+            </div>
+          </div>;
+        })() : <><div className="big">—</div><p className="note">No food log yet today. Food and water sync automatically from Apple Health (Pulse Sync shortcut).</p></>}
         <Spark data={daily} k="foodKcal" color="#fbbf24" /></section>
 
-      <section className="card span4"><div className="label">Hydration · today</div>
+      <section className="card bioCard span4" style={{ '--accent': '#38bdf8' } as React.CSSProperties}>
+        <BioHead icon="drop" title="Hydration · today" chip={today?.waterMl ? `${Math.round(today.waterMl / 3000 * 100)}% of guide` : undefined} />
         {today?.waterMl ? <>
-          <div className="big">{fmt(today.waterMl / 1000, 1)}<span className="unit"> L</span></div>
-          <div className="progress green"><i style={{ width: `${Math.min(100, today.waterMl / 3000 * 100)}%` }} /></div>
-          <p className="note">of ~3 L daily guide</p>
+          <div className="big">{fmt(today.waterMl / 1000, 1)}<span className="unit">L</span></div>
+          <div className="glasses" role="img" aria-label={`${fmt(today.waterMl / 1000, 1)} litres of about 3 litre daily guide`}>
+            {Array.from({ length: 8 }, (_, i) => {
+              const fill = Math.max(0, Math.min(1, today.waterMl! / 3000 * 8 - i));
+              return <span className="glass" key={i}><i style={{ height: `${fill * 100}%` }} /></span>;
+            })}
+          </div>
+          <p className="note">of ~3 L daily guide · {fmt(Math.max(0, 3000 - today.waterMl))} ml to go</p>
         </> : <><div className="big">—</div><p className="note">No water log yet — Apple Health sync fills this.</p></>}
         <Spark data={daily} k="waterMl" color="#38bdf8" /></section>
 
-      {(today?.walkingSpeedKmh || today?.stepLengthCm || today?.asymmetryPct) ? <section className="card span4"><div className="label">Walking metrics · <AppleIcon /> Apple Health</div>
-        <div className="statGrid small">
-          <Stat label="Walking speed" value={today?.walkingSpeedKmh ? `${fmt(today.walkingSpeedKmh, 1)} km/h` : '—'} />
-          <Stat label="Step length" value={today?.stepLengthCm ? `${fmt(today.stepLengthCm, 1)} cm` : '—'} />
-          <Stat label="Asymmetry" value={today?.asymmetryPct ? `${fmt(today.asymmetryPct, 1)}%` : '—'} />
-        </div><Spark data={daily} k="walkingSpeedKmh" color="#34d399" /></section> : null}
+      {(today?.walkingSpeedKmh || today?.stepLengthCm || today?.asymmetryPct) ? <section className="card bioCard span4" style={{ '--accent': '#34d399' } as React.CSSProperties}>
+        <BioHead icon="walk" title={<>Walking metrics · <AppleIcon /> Apple Health</>} />
+        <div className="tileGrid">
+          <BioTile label="Walking speed" value={today?.walkingSpeedKmh ? `${fmt(today.walkingSpeedKmh, 1)} km/h` : '—'}>
+            <MiniSpark data={daily} k="walkingSpeedKmh" color="#34d399" />
+          </BioTile>
+          <BioTile label="Step length" value={today?.stepLengthCm ? `${fmt(today.stepLengthCm, 1)} cm` : '—'} />
+          <BioTile label="Asymmetry" value={today?.asymmetryPct ? `${fmt(today.asymmetryPct, 1)}%` : '—'}
+            note={today?.asymmetryPct !== undefined ? (today.asymmetryPct <= 5 ? 'Balanced stride' : 'Watch left/right balance') : undefined} />
+        </div></section> : null}
 
-      {today?.bloodGlucose ? <section className="card span4"><div className="label">Blood glucose · latest</div>
-        <div className="big">{fmt(today.bloodGlucose)}<span className="unit"> mg/dL</span></div>
+      {today?.bloodGlucose ? <section className="card bioCard span4" style={{ '--accent': '#fb7185' } as React.CSSProperties}>
+        <BioHead icon="glucose" title="Blood glucose · latest" />
+        <div className="big">{fmt(today.bloodGlucose)}<span className="unit">mg/dL</span></div>
+        <Gauge value={today.bloodGlucose} min={70} max={180} color="linear-gradient(90deg,#34d399,#fbbf24,#fb7185)" left="70" right="180" />
         <Spark data={daily} k="bloodGlucose" color="#fb7185" /></section> : null}
     </div>
 
