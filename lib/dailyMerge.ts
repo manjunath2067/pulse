@@ -13,11 +13,11 @@
 //    fallback for days Google has nothing for — never an overwrite, and
 //    never max() either, since the rolling window can legitimately exceed
 //    today's calendar-day count by including yesterday evening.
-// 3. The Apple copy wins only for fields the Google Health API cannot
-//    return directly (food, macros, water, walking metrics). Food/water
-//    are logged mainly in Google Health and received by Apple Health;
-//    the Shortcut reads that Apple copy because the API has no nutrition
-//    read scope. Floors moved to Google-wins in this audit: Google
+// 3. Food/macros/water: Google Health direct wins (nutrition.readonly
+//    dailyRollUp of nutrition-log/hydration-log, added 2027-01-01 — the
+//    scope does exist; earlier 403 was missing consent). The Apple copy
+//    (Shortcut) is fallback only for days Google returns nothing, e.g.
+//    before re-consent. Walking metrics remain Apple-copy. Floors: Google
 //    dailyRollUp provides calendar-day floors, the Shortcut value is rolling.
 // 4. Duplicate dates inside one source collapse by max for cumulative
 //    fields (guards against overlapping fetch chunks), never by summing.
@@ -28,7 +28,6 @@
 export type DailyLike = Record<string, any> & { date: string };
 
 export const APPLE_PREFERRED = [
-  'foodKcal', 'proteinG', 'carbsG', 'fatG', 'fiberG', 'sugarG', 'waterMl',
   'walkingSpeedKmh', 'stepLengthCm', 'asymmetryPct', 'basalCalories',
 ];
 

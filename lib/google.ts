@@ -1,6 +1,7 @@
 import type {Session} from './session';
 import {sleepByDate, istDateOf} from './sleep';
-export const SCOPES=['openid','email','profile','https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly','https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly','https://www.googleapis.com/auth/googlehealth.sleep.readonly'];
+import {nutritionRollupDay,hydrationRollupDay} from './nutrition';
+export const SCOPES=['openid','email','profile','https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly','https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly','https://www.googleapis.com/auth/googlehealth.sleep.readonly','https://www.googleapis.com/auth/googlehealth.nutrition.readonly'];
 export async function refresh(session:Session):Promise<Session>{
  if(session.expiresAt>Date.now()+60000||!session.refreshToken)return session;
  const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID!,client_secret:process.env.GOOGLE_CLIENT_SECRET!,refresh_token:session.refreshToken,grant_type:'refresh_token'})});
@@ -80,7 +81,7 @@ export async function fetchHealth(sessionIn:Session){
  const R=(t:string)=>dailyRollUp(token,t,since,now);
  const L=(t:string,f:string,ps=500)=>list(token,t,f,ps);
  const [steps,distance,cal,totalCal,floors,hrRoll,activeMin,zoneMin,altitude,sedentary,
-        sleep,rhr,hrv,spo2,respRate,skinTemp,vo2,weight,height,bodyFat,glucose,spo2Samples,exercise]=await Promise.all([
+        sleep,rhr,hrv,spo2,respRate,skinTemp,vo2,weight,height,bodyFat,glucose,spo2Samples,exercise,nutrition,hydration]=await Promise.all([
   R('steps'),R('distance'),R('active-energy-burned'),R('total-calories'),R('floors'),R('heart-rate'),
   R('active-minutes'),R('active-zone-minutes'),R('altitude'),R('sedentary-period'),
   // Sleep sessions: main nights + naps are separate points; 90 days needs
@@ -100,6 +101,10 @@ export async function fetchHealth(sessionIn:Session){
   // Exercise: 180 days / 100 sessions so monthly running (90 km goal, 6-month
   // chart) and longest single run are not truncated by the 90-day daily window.
   L('exercise',`exercise.interval.civil_start_time >= "${new Date(Date.now()-180*864e5).toISOString().slice(0,10)}"`,100),
+  // Direct Google nutrition/hydration (nutrition.readonly). 403 until the
+  // owner adds the scope in Google Cloud Data Access + re-consents;
+  // dailyRollUp records that in diagnostics and Apple copy fills meanwhile.
+  R('nutrition-log'),R('hydration-log'),
  ]);
  const daily=new Map<string,any>();
  const set=(d:string,k:string,v?:number)=>{if(!d||v===undefined||!isFinite(v))return;const o=daily.get(d)||{date:d};o[k]=v;daily.set(d,o);};
@@ -115,10 +120,10 @@ export async function fetchHealth(sessionIn:Session){
    if(arr.length){set(rd(p),'activeMinutes',tot);set(rd(p),'activeMinLight',by['light']);set(rd(p),'activeMinModerate',by['moderate']);set(rd(p),'activeMinVigorous',by['vigorous']||by['very_active']);}});
  zoneMin.forEach(p=>{const f=num(p,['activeZoneMinutes.sumInFatBurnHeartZone'])||0,c=num(p,['activeZoneMinutes.sumInCardioHeartZone'])||0,pk=num(p,['activeZoneMinutes.sumInPeakHeartZone'])||0;
    if(f+c+pk>0){set(rd(p),'zoneMinutes',f+c+pk);set(rd(p),'zoneFatBurn',f);set(rd(p),'zoneCardio',c);set(rd(p),'zonePeak',pk);}});
- // nutrition-log / hydration-log intentionally not fetched: Google Health API
- // exposes no nutrition read scope (403). Food/water are logged mainly in
- // Google Health, sync into Apple Health, and the Shortcut reads that Apple
- // copy for food, macros and water instead.
+ // Direct Google food/water: dailyRollUp nutrition-log + hydration-log.
+ // Only positive values are set, so zero days never overwrite Apple fallback.
+ nutrition.forEach(p=>{const d=nutritionRollupDay(p);if(d)Object.entries(d).forEach(([k,v])=>{if(k!=='date')set(d.date,k,v as number);});});
+ hydration.forEach(p=>{const d=hydrationRollupDay(p);if(d)set(d.date,'waterMl',d.waterMl);});
  altitude.forEach(p=>{const mm=num(p,['altitude.gainMillimetersSum']);set(rd(p),'elevationGainM',mm!==undefined?mm/1000:undefined);});
  sedentary.forEach(p=>set(rd(p),'sedentaryMinutes',durMin(p.sedentaryPeriod?.durationSum)));
  rhr.forEach(p=>set(day(p.dailyRestingHeartRate?.date),'restingHr',num(p,['dailyRestingHeartRate.beatsPerMinute'])));

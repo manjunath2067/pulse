@@ -6,6 +6,7 @@ import { dedupeWorkouts, type Workout } from '@/lib/workouts';
 import { bestMilestones, formatRaceTime, formatPaceSec } from '@/lib/milestones';
 import { mergeDaily, lastCalendarDays, stepsSummary } from '@/lib/dailyMerge';
 import { dedupeSleepSessions, summarizeSleep, effectiveSleepHours } from '@/lib/sleep';
+import { isNutritionScopeError } from '@/lib/nutrition';
 
 type Day = { date: string; steps?: number; distanceKm?: number; calories?: number; totalCalories?: number; floors?: number;
   restingHr?: number; hrv?: number; nonRemHr?: number; spo2?: number; spo2Low?: number; weightKg?: number; bodyFatPct?: number;
@@ -838,7 +839,7 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
       <section className="card bioCard span8" style={{ '--accent': '#fbbf24' } as React.CSSProperties}>
         <BioHead icon="food" title="Nutrition · today"
           chip={today?.proteinG ? `Protein ${fmt(today.proteinG)} g` : undefined} />
-        <p className="note bioContext">Source: Google Health via Apple Health sync — food is logged mainly in Google Health and received by Apple Health; the Pulse Sync shortcut reads that Apple copy because the Google Health API has no nutrition read scope.</p>
+        <p className="note bioContext">Source: Google Health direct (nutrition-log). Apple Health copy is fallback only until nutrition permission is granted.</p>
         {today?.foodKcal ? (() => {
           const pK = (today.proteinG || 0) * 4, cK = (today.carbsG || 0) * 4, fK = (today.fatG || 0) * 9;
           const mk = pK + cK + fK;
@@ -865,12 +866,12 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
               </div>
             </div>
           </div>;
-        })() : <><div className="big">—</div><p className="note">No food log yet today. Log food in Google Health — it syncs to Apple Health, and the Pulse Sync shortcut reads that copy into Pulse.</p></>}
+        })() : <><div className="big">—</div><p className="note">No food log yet today. Log food in Google Health — Pulse reads it directly once nutrition permission is granted (sign out and sign in again).</p></>}
         <Spark data={daily} k="foodKcal" color="#fbbf24" /></section>
 
       <section className="card bioCard span4" style={{ '--accent': '#38bdf8' } as React.CSSProperties}>
         <BioHead icon="drop" title="Hydration · today" chip={today?.waterMl ? `${Math.round(today.waterMl / 3000 * 100)}% of guide` : undefined} />
-        <p className="note bioContext">Source: Google Health via Apple Health sync (Shortcut reads the Apple copy).</p>
+        <p className="note bioContext">Source: Google Health direct (hydration-log). Apple Health copy is fallback only.</p>
         {today?.waterMl ? <>
           <div className="big">{fmt(today.waterMl / 1000, 1)}<span className="unit">L</span></div>
           <div className="glasses" role="img" aria-label={`${fmt(today.waterMl / 1000, 1)} litres of about 3 litre daily guide`}>
@@ -880,7 +881,7 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
             })}
           </div>
           <p className="note">of ~3 L daily guide · {fmt(Math.max(0, 3000 - today.waterMl))} ml to go</p>
-        </> : <><div className="big">—</div><p className="note">No water log yet — log water in Google Health; it reaches Pulse via the Apple Health copy.</p></>}
+        </> : <><div className="big">—</div><p className="note">No water log yet — log water in Google Health; Pulse reads it directly once nutrition permission is granted.</p></>}
         <Spark data={daily} k="waterMl" color="#38bdf8" /></section>
 
       {(today?.walkingSpeedKmh || today?.stepLengthCm || today?.asymmetryPct) ? <section className="card bioCard span4" style={{ '--accent': '#34d399' } as React.CSSProperties}>
@@ -907,6 +908,7 @@ export default function Dashboard({ configured, signedIn, buildVersion }: { conf
       return <details className="card diagnostics">
         <summary>Connection diagnostics · {data.diagnostics.length - errs.length}/{data.diagnostics.length} data types OK{errs.length ? ` · ${errs.length} error${errs.length > 1 ? 's' : ''}: ${errs.map(d => d.type).join(', ')}` : ' · no errors'}</summary>
         <p className="note">Per data type from Google Health API (no tokens shown). “OK · 0 points” means Google returned nothing for that type.</p>
+        {data.diagnostics.some(isNutritionScopeError) && <p className="note"><b>Food/water permission needed:</b> add scope <code>googlehealth.nutrition.readonly</code> in Google Cloud → Google Auth Platform → Data Access (if not listed), then Sign out of Pulse and sign in again to grant it. Until then the Apple Health copy fills food/water.</p>}
         <p className="note">Steps audit · last 28 calendar days: {fmt(stats.stepsTotal28)} total · avg {fmt(stats.stepsAvg28)}/day · {stats.stepsDays28} days with steps ({stats.stepsGoogleDays28} Google Health, {stats.stepsAppleDays28} Apple fallback) · peak {fmt(stats.maxStepsDay?.steps)} on {stats.maxStepsDay?.date || '—'}. Per day Google calendar-day steps win; Apple Shortcut rolling-24h steps only fill days Google has none; sources are never summed.</p>
         <p className="note">Sleep sessions: {stats.sleepSessions} loaded ({stats.sleepNaps} naps) · nap today {stats.napHoursToday > 0 ? dur(stats.napHoursToday * 60) : 'none'} · latest sleep session ended {stats.latestSleepEnd ? new Date(stats.latestSleepEnd).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—'}. Main night and naps are separate Google Health sessions; both are shown, never collapsed by date.</p>
         <div className="diagList">{data.diagnostics.map((d, i) => <div className="diagRow" key={i}>
