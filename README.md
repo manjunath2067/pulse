@@ -4,6 +4,52 @@ Private Next.js athlete dashboard for Manjunath: recovery readiness, training lo
 sleep, resting HR / HRV / SpO₂, steps & calories trends, weight toward 80 kg,
 running goals, workouts and AI/rule-based coach insights.
 
+**Live:** https://pulse-voij.vercel.app (private — only the owner can sign in)
+
+## Screenshots
+
+> All screenshots below use **demo data** generated for illustration — no real
+> health data is published in this repo. The live dashboard only ever shows
+> the signed-in owner's own Google Health + Apple Health data.
+
+![Pulse home on desktop — Strain / Recovery / Sleep rings (demo data)](docs/screenshots/00-desktop-home.svg)
+
+### Home
+
+| Home (dark) | Home (light) | Latest workout | AI Coach |
+|---|---|---|---|
+| <img src="docs/screenshots/01-home.svg" width="200" alt="Pulse home, dark theme, demo data"> | <img src="docs/screenshots/20-home-light.svg" width="200" alt="Pulse home, light theme, demo data"> | <img src="docs/screenshots/02-latest-workout.svg" width="200" alt="Latest workout card, demo data"> | <img src="docs/screenshots/03-ai-coach.svg" width="200" alt="AI Coach card, demo data"> |
+| Strain / Recovery / Sleep rings for today | Same home, light theme | Distance, duration, pace, avg HR | Daily brief, actions, watchout |
+
+### Fitness
+
+| Today summary | Training load | Milestones | Monthly running |
+|---|---|---|---|
+| <img src="docs/screenshots/04-today-summary.svg" width="200" alt="Today summary, demo data"> | <img src="docs/screenshots/05-training-load.svg" width="200" alt="Training load, demo data"> | <img src="docs/screenshots/06-milestones.svg" width="200" alt="Best 5K and 10K milestones, demo data"> | <img src="docs/screenshots/07-monthly-running.svg" width="200" alt="Monthly running 90 km goal, demo data"> |
+| Steps, calories, floors, active minutes, HR, sleep | Acute:chronic load + HR zones | Best 5K / 10K exact times | 90 km/month goal, last 6 months |
+
+| Steps | Distance | Calories | Recent workouts |
+|---|---|---|---|
+| <img src="docs/screenshots/08-steps.svg" width="200" alt="Steps today, demo data"> | <img src="docs/screenshots/09-distance.svg" width="200" alt="Distance trend, demo data"> | <img src="docs/screenshots/10-calories.svg" width="200" alt="Calories today, demo data"> | <img src="docs/screenshots/11-recent-workouts.svg" width="200" alt="Recent workouts, demo data"> |
+| Today first, 7-day avg as context | 7-day avg + 28-day total | Active + total burn | Latest 5, deduped across sources |
+
+| Records & totals |
+|---|
+| <img src="docs/screenshots/12-records.svg" width="260" alt="Records and totals, demo data"> |
+| Longest run, best pace, most steps, 28-day totals |
+
+### Biology
+
+| Sleep detail | Heart detail | Weight | Nutrition |
+|---|---|---|---|
+| <img src="docs/screenshots/13-sleep.svg" width="200" alt="Sleep detail with stages and nap, demo data"> | <img src="docs/screenshots/14-heart.svg" width="200" alt="Heart detail HRV SpO2, demo data"> | <img src="docs/screenshots/15-weight.svg" width="200" alt="Weight toward 80 kg, demo data"> | <img src="docs/screenshots/16-nutrition.svg" width="200" alt="Nutrition macros, demo data"> |
+| Night + nap, stages, efficiency | Resting HR, HRV, SpO₂, respiratory, VO₂ max | Trend toward 80 kg goal | Macro donut + protein/carbs/fat |
+
+| Hydration | Walking metrics | Connection diagnostics |
+|---|---|---|
+| <img src="docs/screenshots/17-hydration.svg" width="200" alt="Hydration glasses, demo data"> | <img src="docs/screenshots/18-walking.svg" width="200" alt="Walking metrics, demo data"> | <img src="docs/screenshots/19-diagnostics.svg" width="200" alt="Connection diagnostics, demo data"> |
+| 8-glass visual toward ~3 L guide | Speed, step length, asymmetry | Per-data-type sync status |
+
 ## Running goals (updated 2027-01-01)
 - **Milestones: best 5K and best 10K exact timings** (more distances can be
   added later) — seeded with the owner's 2026 Strava PBs (5K 29:05,
